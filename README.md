@@ -108,16 +108,6 @@ node scripts/block-smoke-test/compile.mjs          # Deneyap Kart için derler
 node scripts/block-smoke-test/compile-boards.mjs   # 8 kartın hepsinde kategori + EPNİ örneklerini derler
 ```
 
-### Yeni sürüm yayınlama (otomatik güncelleme için)
-
-0. **Yalnızca ilk sefer:** `node scripts/imza-anahtari-olustur.mjs` çalıştırın. Güncellemeleri imzalayan gizli anahtarı proje klasörünün dışına (`%USERPROFILE%\.deneyap-blok-ide\guncelleme-imza-ozel.pem`) yazar, açık anahtarı da uygulamaya ekler. Gizli anahtarı mutlaka yedekleyin ve kimseyle paylaşmayın: kaybolursa dağıtılmış sürümler yeni güncellemeleri kabul etmez.
-1. `package.json` içindeki `version` değerini artırın (ör. `1.1.0` → `1.1.1`).
-2. `npm run package` ile uygulamayı paketleyin ve deneyin.
-3. `node scripts/make-update.mjs` çalıştırın. Derleyici paketi de değiştiyse `--toolchain` ekleyin.
-4. GitHub'da **Releases > Draft a new release** ile `v1.1.1` etiketli yeni bir sürüm açın ve `release/update/` klasöründeki **tüm dosyaları** (`guncelleme.json`, `app.asar`, `libraries.zip` …) Assets kısmına yükleyin. Yeni kullanıcılar için tek dosyalık kurulum `.exe`'sini de ekleyebilirsiniz.
-
-`make-update.mjs`, `guncelleme.json`'u imzalar ve `guncelleme.json.sig` dosyasını da üretir; onu da yükleyin. Uygulama imzası doğrulanmayan güncellemeyi indirmez. Kullanıcıların uygulaması bu dosyaları kendiliğinden bulur. Normal bir düzeltmede indirilen miktar yalnızca birkaç MB'tır.
-
 ### Klasör yapısı
 
 ```
