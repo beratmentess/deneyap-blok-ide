@@ -1,4 +1,5 @@
 import * as Blockly from 'blockly/core';
+import { PinDropdown } from '../boardContext';
 
 // Helper for standard Deneyap pin dropdown
 export const DENEYAP_DIGITAL_PINS: [string, string][] = [
@@ -18,6 +19,30 @@ export const DENEYAP_PWM_PINS: [string, string][] = [
   ['D6', 'D6'], ['D7', 'D7'], ['D9', 'D9'], ['D10', 'D10'],
   ['D11', 'D11'], ['D12', 'D12'], ['D13', 'D13'], ['D14', 'D14'], ['D15', 'D15']
 ];
+
+/**
+ * Eski (geriye dönük uyumluluk) blok tipleri için bağımsız tanım oluşturur.
+ * Kaynak bloğun tanım nesnesini referansla paylaşmak (Blockly.Blocks['A'] = Blockly.Blocks['B'])
+ * iki tipi aynı nesneye bağlar; bunun yerine kaynak bloğun init() fonksiyonunu çağıran
+ * yeni ve bağımsız bir tanım nesnesi oluşturulur.
+ */
+function defineLegacyBlock(
+  aliasType: string,
+  sourceType: string,
+  postInit?: (block: Blockly.Block) => void
+) {
+  const source = Blockly.Blocks[sourceType];
+  if (!source || typeof source.init !== 'function') {
+    console.warn(`[Deneyap] ${aliasType} için kaynak blok bulunamadı: ${sourceType}`);
+    return;
+  }
+  Blockly.Blocks[aliasType] = {
+    init: function (this: Blockly.Block) {
+      source.init.call(this);
+      if (postInit) postInit(this);
+    }
+  };
+}
 
 export function registerDeneyapBlocks() {
   // ==========================================
@@ -224,7 +249,7 @@ export function registerDeneyapBlocks() {
           ['DÜŞÜK', 'LOW']
         ]), 'VAL')
         .appendField('Pinde')
-        .appendField(new Blockly.FieldDropdown(DENEYAP_DIGITAL_PINS), 'PIN')
+        .appendField(new PinDropdown('digital'), 'PIN')
         .appendField('Zaman aşımı')
         .appendField(new Blockly.FieldNumber(1000000, 1), 'TIMEOUT')
         .appendField('mikrosaniye');
@@ -268,7 +293,7 @@ export function registerDeneyapBlocks() {
     init: function () {
       this.appendDummyInput()
         .appendField('Analog Pin')
-        .appendField(new Blockly.FieldDropdown(DENEYAP_ANALOG_PINS), 'PIN');
+        .appendField(new PinDropdown('analog'), 'PIN');
       this.setOutput(true, 'Number');
       this.setColour('#d32f2f');
       this.setTooltip('Seçilen analog pin numarası sabiti.');
@@ -366,7 +391,7 @@ export function registerDeneyapBlocks() {
     init: function () {
       this.appendDummyInput()
         .appendField('Dijital Oku Pin')
-        .appendField(new Blockly.FieldDropdown(DENEYAP_DIGITAL_PINS), 'PIN');
+        .appendField(new PinDropdown('digital'), 'PIN');
       this.setOutput(true, 'Boolean');
       this.setColour('#008b8b');
       this.setTooltip('Dijital pinin lojik durumunu (1 veya 0) okur.');
@@ -377,7 +402,7 @@ export function registerDeneyapBlocks() {
     init: function () {
       this.appendDummyInput()
         .appendField('Dijital Yaz Pin')
-        .appendField(new Blockly.FieldDropdown(DENEYAP_DIGITAL_PINS), 'PIN')
+        .appendField(new PinDropdown('digital'), 'PIN')
         .appendField(new Blockly.FieldDropdown([
           ['1 (YÜKSEK)', 'HIGH'],
           ['0 (DÜŞÜK)', 'LOW']
@@ -393,7 +418,7 @@ export function registerDeneyapBlocks() {
     init: function () {
       this.appendDummyInput()
         .appendField('Analog Oku Pin')
-        .appendField(new Blockly.FieldDropdown(DENEYAP_ANALOG_PINS), 'PIN');
+        .appendField(new PinDropdown('analog'), 'PIN');
       this.setOutput(true, 'Number');
       this.setColour('#008b8b');
       this.setTooltip('Analog pinden değer okur (0 - 4095).');
@@ -404,7 +429,7 @@ export function registerDeneyapBlocks() {
     init: function () {
       this.appendDummyInput()
         .appendField('Analog Yaz Pin')
-        .appendField(new Blockly.FieldDropdown(DENEYAP_PWM_PINS), 'PIN');
+        .appendField(new PinDropdown('pwm'), 'PIN');
       this.appendValueInput('VALUE')
         .setCheck('Number')
         .appendField('Değer (0-255)');
@@ -415,13 +440,13 @@ export function registerDeneyapBlocks() {
     }
   };
 
-  Blockly.Blocks['deneyap_pwm_write'] = Blockly.Blocks['deneyap_analog_write'];
+  defineLegacyBlock('deneyap_pwm_write', 'deneyap_analog_write');
 
   Blockly.Blocks['deneyap_digital_read_pullup'] = {
     init: function () {
       this.appendDummyInput()
         .appendField('Dijital Giriş (Dahili Direnç) Pin')
-        .appendField(new Blockly.FieldDropdown(DENEYAP_DIGITAL_PINS), 'PIN');
+        .appendField(new PinDropdown('digital'), 'PIN');
       this.setOutput(true, 'Boolean');
       this.setColour('#008b8b');
       this.setTooltip('Pini INPUT_PULLUP olarak yapılandırıp lojik seviyesini okur.');
@@ -438,7 +463,7 @@ export function registerDeneyapBlocks() {
           ['durum değişimi', 'CHANGE']
         ]), 'MODE')
         .appendField('Pin üzerinde tespit edildi')
-        .appendField(new Blockly.FieldDropdown(DENEYAP_DIGITAL_PINS), 'PIN')
+        .appendField(new PinDropdown('digital'), 'PIN')
         .appendField('yap');
       this.appendStatementInput('DO');
       this.setPreviousStatement(true, null);
@@ -452,7 +477,7 @@ export function registerDeneyapBlocks() {
     init: function () {
       this.appendDummyInput()
         .appendField('Kesmeyi durdur Pin')
-        .appendField(new Blockly.FieldDropdown(DENEYAP_DIGITAL_PINS), 'PIN');
+        .appendField(new PinDropdown('digital'), 'PIN');
       this.setPreviousStatement(true, null);
       this.setNextStatement(true, null);
       this.setColour('#008b8b');
@@ -464,7 +489,7 @@ export function registerDeneyapBlocks() {
     init: function () {
       this.appendDummyInput()
         .appendField('Dijital Pini')
-        .appendField(new Blockly.FieldDropdown(DENEYAP_DIGITAL_PINS), 'PIN')
+        .appendField(new PinDropdown('digital'), 'PIN')
         .appendField(new Blockly.FieldDropdown([
           ['ÇIKIŞ', 'OUTPUT'],
           ['GİRİŞ', 'INPUT'],
@@ -482,7 +507,7 @@ export function registerDeneyapBlocks() {
     init: function () {
       this.appendDummyInput()
         .appendField('PWM Pini')
-        .appendField(new Blockly.FieldDropdown(DENEYAP_PWM_PINS), 'PIN')
+        .appendField(new PinDropdown('pwm'), 'PIN')
         .appendField('Frekans')
         .appendField(new Blockly.FieldNumber(5000, 1), 'FREQ')
         .appendField('Çözünürlük')
@@ -501,7 +526,7 @@ export function registerDeneyapBlocks() {
     init: function () {
       this.appendDummyInput()
         .appendField('PWM Pini')
-        .appendField(new Blockly.FieldDropdown(DENEYAP_PWM_PINS), 'PIN')
+        .appendField(new PinDropdown('pwm'), 'PIN')
         .appendField('Frekans')
         .appendField(new Blockly.FieldNumber(5000, 1), 'FREQ')
         .appendField('Çözünürlük')
@@ -522,7 +547,7 @@ export function registerDeneyapBlocks() {
     init: function () {
       this.appendDummyInput()
         .appendField('Pinin durumunu değiştir')
-        .appendField(new Blockly.FieldDropdown(DENEYAP_DIGITAL_PINS), 'PIN');
+        .appendField(new PinDropdown('digital'), 'PIN');
       this.setPreviousStatement(true, null);
       this.setNextStatement(true, null);
       this.setColour('#008b8b');
@@ -678,11 +703,11 @@ export function registerDeneyapBlocks() {
     init: function () {
       this.appendDummyInput()
         .appendField('L298N Sürücü Tanımla Motor A')
-        .appendField(new Blockly.FieldDropdown(DENEYAP_DIGITAL_PINS), 'INA1')
-        .appendField(new Blockly.FieldDropdown(DENEYAP_DIGITAL_PINS), 'INA2')
+        .appendField(new PinDropdown('digital'), 'INA1')
+        .appendField(new PinDropdown('digital'), 'INA2')
         .appendField('Motor B')
-        .appendField(new Blockly.FieldDropdown(DENEYAP_DIGITAL_PINS), 'INB1')
-        .appendField(new Blockly.FieldDropdown(DENEYAP_DIGITAL_PINS), 'INB2');
+        .appendField(new PinDropdown('digital'), 'INB1')
+        .appendField(new PinDropdown('digital'), 'INB2');
       this.setPreviousStatement(true, null);
       this.setNextStatement(true, null);
       this.setColour('#303f9f');
@@ -723,10 +748,10 @@ export function registerDeneyapBlocks() {
         .appendField('Adım')
         .appendField(new Blockly.FieldNumber(2048, 1), 'STEPS')
         .appendField('Pinler')
-        .appendField(new Blockly.FieldDropdown(DENEYAP_DIGITAL_PINS), 'IN1')
-        .appendField(new Blockly.FieldDropdown(DENEYAP_DIGITAL_PINS), 'IN2')
-        .appendField(new Blockly.FieldDropdown(DENEYAP_DIGITAL_PINS), 'IN3')
-        .appendField(new Blockly.FieldDropdown(DENEYAP_DIGITAL_PINS), 'IN4');
+        .appendField(new PinDropdown('digital'), 'IN1')
+        .appendField(new PinDropdown('digital'), 'IN2')
+        .appendField(new PinDropdown('digital'), 'IN3')
+        .appendField(new PinDropdown('digital'), 'IN4');
       this.setPreviousStatement(true, null);
       this.setNextStatement(true, null);
       this.setColour('#303f9f');
@@ -762,9 +787,9 @@ export function registerDeneyapBlocks() {
     }
   };
 
-  Blockly.Blocks['deneyap_stepper_init'] = Blockly.Blocks['deneyap_stepper_def'];
-  Blockly.Blocks['deneyap_stepper_speed'] = Blockly.Blocks['deneyap_stepper_set_speed'];
-  Blockly.Blocks['deneyap_stepper_step'] = Blockly.Blocks['deneyap_stepper_step_custom'];
+  defineLegacyBlock('deneyap_stepper_init', 'deneyap_stepper_def');
+  defineLegacyBlock('deneyap_stepper_speed', 'deneyap_stepper_set_speed');
+  defineLegacyBlock('deneyap_stepper_step', 'deneyap_stepper_step_custom');
 
   // ==========================================
   // 12. ∿ Servo (Mavi / Blue)
@@ -774,7 +799,7 @@ export function registerDeneyapBlocks() {
     init: function () {
       this.appendDummyInput()
         .appendField('Döndür Pin')
-        .appendField(new Blockly.FieldDropdown(DENEYAP_PWM_PINS), 'PIN')
+        .appendField(new PinDropdown('pwm'), 'PIN')
         .appendField('Kanal')
         .appendField(new Blockly.FieldNumber(0, 0, 15), 'CHANNEL')
         .appendField('Açı (0°-180°)')
@@ -792,7 +817,7 @@ export function registerDeneyapBlocks() {
     init: function () {
       this.appendDummyInput()
         .appendField('Servo Başlat Pin')
-        .appendField(new Blockly.FieldDropdown(DENEYAP_PWM_PINS), 'PIN');
+        .appendField(new PinDropdown('pwm'), 'PIN');
       this.setPreviousStatement(true, null);
       this.setNextStatement(true, null);
       this.setColour('#1565c0');
@@ -804,7 +829,7 @@ export function registerDeneyapBlocks() {
     init: function () {
       this.appendDummyInput()
         .appendField('Servo Pin')
-        .appendField(new Blockly.FieldDropdown(DENEYAP_PWM_PINS), 'PIN');
+        .appendField(new PinDropdown('pwm'), 'PIN');
       this.appendValueInput('ANGLE')
         .setCheck('Number')
         .appendField('Açısını (0-180°) yap');
@@ -1013,7 +1038,7 @@ export function registerDeneyapBlocks() {
     init: function () {
       this.appendDummyInput()
         .appendField('Ses Çal Pin')
-        .appendField(new Blockly.FieldDropdown(DENEYAP_PWM_PINS), 'PIN')
+        .appendField(new PinDropdown('pwm'), 'PIN')
         .appendField('Frekans (Hz)')
         .appendField(new Blockly.FieldNumber(440, 20, 20000), 'FREQ')
         .appendField('Süre (ms)')
@@ -1025,13 +1050,13 @@ export function registerDeneyapBlocks() {
     }
   };
 
-  Blockly.Blocks['deneyap_buzzer_tone'] = Blockly.Blocks['deneyap_buzzer_tone_full'];
+  defineLegacyBlock('deneyap_buzzer_tone', 'deneyap_buzzer_tone_full');
 
   Blockly.Blocks['deneyap_buzzer_note'] = {
     init: function () {
       this.appendDummyInput()
         .appendField('Nota Çal Pin')
-        .appendField(new Blockly.FieldDropdown(DENEYAP_PWM_PINS), 'PIN')
+        .appendField(new PinDropdown('pwm'), 'PIN')
         .appendField('Nota')
         .appendField(new Blockly.FieldDropdown([
           ['DO (C4)', '262'],
@@ -1061,7 +1086,7 @@ export function registerDeneyapBlocks() {
     init: function () {
       this.appendDummyInput()
         .appendField('Sesi Durdur Pin')
-        .appendField(new Blockly.FieldDropdown(DENEYAP_PWM_PINS), 'PIN');
+        .appendField(new PinDropdown('pwm'), 'PIN');
       this.setPreviousStatement(true, null);
       this.setNextStatement(true, null);
       this.setColour('#c62828');
@@ -1087,7 +1112,7 @@ export function registerDeneyapBlocks() {
     init: function () {
       this.appendDummyInput()
         .appendField('Hoparlör Tanımla Pin')
-        .appendField(new Blockly.FieldDropdown(DENEYAP_PWM_PINS), 'PIN')
+        .appendField(new PinDropdown('pwm'), 'PIN')
         .appendField('Kanal')
         .appendField(new Blockly.FieldNumber(0, 0, 15), 'CHANNEL');
       this.setPreviousStatement(true, null);
@@ -1101,7 +1126,7 @@ export function registerDeneyapBlocks() {
     init: function () {
       this.appendDummyInput()
         .appendField('Müzik Çal Pin')
-        .appendField(new Blockly.FieldDropdown(DENEYAP_PWM_PINS), 'PIN')
+        .appendField(new PinDropdown('pwm'), 'PIN')
         .appendField('Melodi')
         .appendField(new Blockly.FieldDropdown([
           ['İstiklal Marşı', 'ISTIKLAL'],
@@ -1158,8 +1183,8 @@ export function registerDeneyapBlocks() {
     }
   };
 
-  Blockly.Blocks['deneyap_serial_print'] = Blockly.Blocks['deneyap_serial_print_ext'];
-  Blockly.Blocks['deneyap_serial_println'] = Blockly.Blocks['deneyap_serial_print_ext'];
+  defineLegacyBlock('deneyap_serial_print', 'deneyap_serial_print_ext', (block) => block.setFieldValue('FALSE', 'NEWLINE'));
+  defineLegacyBlock('deneyap_serial_println', 'deneyap_serial_print_ext', (block) => block.setFieldValue('TRUE', 'NEWLINE'));
 
   Blockly.Blocks['deneyap_serial_read_type'] = {
     init: function () {
@@ -1176,7 +1201,7 @@ export function registerDeneyapBlocks() {
     }
   };
 
-  Blockly.Blocks['deneyap_serial_read'] = Blockly.Blocks['deneyap_serial_read_type'];
+  defineLegacyBlock('deneyap_serial_read', 'deneyap_serial_read_type');
 
   Blockly.Blocks['deneyap_serial_write_byte'] = {
     init: function () {
@@ -1192,9 +1217,9 @@ export function registerDeneyapBlocks() {
     init: function () {
       this.appendDummyInput()
         .appendField('I2C Tanımla SDA')
-        .appendField(new Blockly.FieldDropdown(DENEYAP_DIGITAL_PINS), 'SDA')
+        .appendField(new PinDropdown('digital'), 'SDA')
         .appendField('SCL')
-        .appendField(new Blockly.FieldDropdown(DENEYAP_DIGITAL_PINS), 'SCL');
+        .appendField(new PinDropdown('digital'), 'SCL');
       this.setPreviousStatement(true, null);
       this.setNextStatement(true, null);
       this.setColour('#5e35b1');
@@ -1265,9 +1290,9 @@ export function registerDeneyapBlocks() {
     init: function () {
       this.appendDummyInput()
         .appendField('HC-SR04 Mesafe Oku Trig')
-        .appendField(new Blockly.FieldDropdown(DENEYAP_DIGITAL_PINS), 'TRIG')
+        .appendField(new PinDropdown('digital'), 'TRIG')
         .appendField('Echo')
-        .appendField(new Blockly.FieldDropdown(DENEYAP_DIGITAL_PINS), 'ECHO');
+        .appendField(new PinDropdown('digital'), 'ECHO');
       this.setOutput(true, 'Number');
       this.setColour('#c62828');
       this.setTooltip('Ultrasonik sensörden santimetre cinsinden mesafe okur.');
@@ -1283,7 +1308,7 @@ export function registerDeneyapBlocks() {
           ['Nem (%)', 'HUM']
         ]), 'TYPE')
         .appendField('Pin')
-        .appendField(new Blockly.FieldDropdown(DENEYAP_DIGITAL_PINS), 'PIN');
+        .appendField(new PinDropdown('digital'), 'PIN');
       this.setOutput(true, 'Number');
       this.setColour('#c62828');
       this.setTooltip('DHT11 sensöründen sıcaklık veya nem okur.');
@@ -1294,7 +1319,7 @@ export function registerDeneyapBlocks() {
     init: function () {
       this.appendDummyInput()
         .appendField('Mikrofon Ses Seviyesi Pin')
-        .appendField(new Blockly.FieldDropdown(DENEYAP_ANALOG_PINS), 'PIN');
+        .appendField(new PinDropdown('analog'), 'PIN');
       this.setOutput(true, 'Number');
       this.setColour('#c62828');
       this.setTooltip('Analog mikrofon pininden ortam ses seviyesini okur.');
@@ -1391,11 +1416,11 @@ export function registerDeneyapBlocks() {
           ['Ortak Anot', 'ANODE']
         ]), 'TYPE')
         .appendField('R')
-        .appendField(new Blockly.FieldDropdown(DENEYAP_PWM_PINS), 'R')
+        .appendField(new PinDropdown('pwm'), 'R')
         .appendField('G')
-        .appendField(new Blockly.FieldDropdown(DENEYAP_PWM_PINS), 'G')
+        .appendField(new PinDropdown('pwm'), 'G')
         .appendField('B')
-        .appendField(new Blockly.FieldDropdown(DENEYAP_PWM_PINS), 'B')
+        .appendField(new PinDropdown('pwm'), 'B')
         .appendField('Renk')
         .appendField(new Blockly.FieldTextInput(), 'COLOR');
       this.setPreviousStatement(true, null);
@@ -1442,11 +1467,11 @@ export function registerDeneyapBlocks() {
         .appendField('RGB LED Tanımla ID')
         .appendField(new Blockly.FieldTextInput('rgb1'), 'ID')
         .appendField('Pinler R')
-        .appendField(new Blockly.FieldDropdown(DENEYAP_PWM_PINS), 'R')
+        .appendField(new PinDropdown('pwm'), 'R')
         .appendField('G')
-        .appendField(new Blockly.FieldDropdown(DENEYAP_PWM_PINS), 'G')
+        .appendField(new PinDropdown('pwm'), 'G')
         .appendField('B')
-        .appendField(new Blockly.FieldDropdown(DENEYAP_PWM_PINS), 'B')
+        .appendField(new PinDropdown('pwm'), 'B')
         .appendField('Tip')
         .appendField(new Blockly.FieldDropdown([
           ['Ortak Katot', 'CATHODE'],
@@ -1496,7 +1521,7 @@ export function registerDeneyapBlocks() {
     init: function () {
       this.appendDummyInput()
         .appendField('RGB LED Basit Tanımla Pin')
-        .appendField(new Blockly.FieldDropdown(DENEYAP_PWM_PINS), 'PIN')
+        .appendField(new PinDropdown('pwm'), 'PIN')
         .appendField('Renk')
         .appendField(new Blockly.FieldTextInput(), 'COLOR');
       this.setPreviousStatement(true, null);
@@ -1529,7 +1554,7 @@ export function registerDeneyapBlocks() {
     }
   };
 
-  Blockly.Blocks['deneyap_rgb_builtin_set'] = Blockly.Blocks['deneyap_rgb_show_values'];
+  defineLegacyBlock('deneyap_rgb_builtin_set', 'deneyap_rgb_show_values');
   Blockly.Blocks['deneyap_rgb_builtin_color'] = {
     init: function () {
       this.appendDummyInput()
@@ -1589,7 +1614,7 @@ export function registerDeneyapBlocks() {
     }
   };
 
-  Blockly.Blocks['deneyap_bluetooth_println'] = Blockly.Blocks['deneyap_bluetooth_print_ext'];
+  defineLegacyBlock('deneyap_bluetooth_println', 'deneyap_bluetooth_print_ext', (block) => block.setFieldValue('TRUE', 'NEWLINE'));
 
   Blockly.Blocks['deneyap_bluetooth_read_ext'] = {
     init: function () {
@@ -1605,7 +1630,7 @@ export function registerDeneyapBlocks() {
     }
   };
 
-  Blockly.Blocks['deneyap_bluetooth_read'] = Blockly.Blocks['deneyap_bluetooth_read_ext'];
+  defineLegacyBlock('deneyap_bluetooth_read', 'deneyap_bluetooth_read_ext');
 
   Blockly.Blocks['deneyap_bluetooth_write_byte'] = {
     init: function () {
@@ -1625,7 +1650,7 @@ export function registerDeneyapBlocks() {
     init: function () {
       this.appendDummyInput()
         .appendField('Kızılötesi Kumanda Alıcı Başlat Pin')
-        .appendField(new Blockly.FieldDropdown(DENEYAP_DIGITAL_PINS), 'PIN');
+        .appendField(new PinDropdown('digital'), 'PIN');
       this.setPreviousStatement(true, null);
       this.setNextStatement(true, null);
       this.setColour('#0277bd');
@@ -1637,7 +1662,7 @@ export function registerDeneyapBlocks() {
     init: function () {
       this.appendDummyInput()
         .appendField('Kızılötesi Veri Geldi mi? Pin')
-        .appendField(new Blockly.FieldDropdown(DENEYAP_DIGITAL_PINS), 'PIN');
+        .appendField(new PinDropdown('digital'), 'PIN');
       this.setOutput(true, 'Boolean');
       this.setColour('#0277bd');
       this.setTooltip('IR kumandadan yeni sinyal alındıysa Doğru döner.');
@@ -1648,7 +1673,7 @@ export function registerDeneyapBlocks() {
     init: function () {
       this.appendDummyInput()
         .appendField('Kızılötesi Kod Oku Pin')
-        .appendField(new Blockly.FieldDropdown(DENEYAP_DIGITAL_PINS), 'PIN');
+        .appendField(new PinDropdown('digital'), 'PIN');
       this.setOutput(true, 'String');
       this.setColour('#0277bd');
       this.setTooltip('IR alıcıdan okunan tuş kodunu onaltılık metin olarak döndürür.');
@@ -1659,7 +1684,7 @@ export function registerDeneyapBlocks() {
     init: function () {
       this.appendDummyInput()
         .appendField('Kızılötesi Verici Gönder Pin')
-        .appendField(new Blockly.FieldDropdown(DENEYAP_PWM_PINS), 'PIN')
+        .appendField(new PinDropdown('pwm'), 'PIN')
         .appendField('Protokol')
         .appendField(new Blockly.FieldDropdown([
           ['NEC', 'NEC'],
@@ -1683,9 +1708,9 @@ export function registerDeneyapBlocks() {
     init: function () {
       this.appendDummyInput()
         .appendField('RFID Okuyucu Başlat SDA')
-        .appendField(new Blockly.FieldDropdown(DENEYAP_DIGITAL_PINS), 'SDA')
+        .appendField(new PinDropdown('digital'), 'SDA')
         .appendField('RST')
-        .appendField(new Blockly.FieldDropdown(DENEYAP_DIGITAL_PINS), 'RST');
+        .appendField(new PinDropdown('digital'), 'RST');
       this.setPreviousStatement(true, null);
       this.setNextStatement(true, null);
       this.setColour('#0277bd');
@@ -1707,7 +1732,7 @@ export function registerDeneyapBlocks() {
       this.appendDummyInput().appendField('Okunan Kart UID');
       this.setOutput(true, 'String');
       this.setColour('#0277bd');
-      this.setTooltip('Okunan RFID kartının benzersiz seri kimliğini (UID) metin olarak verir.');
+      this.setTooltip('"Kart okundu mu" bloğuyla son okunan kartın benzersiz seri kimliğini (UID) metin olarak verir (ör. A1B2C3D4).');
     }
   };
 
@@ -1731,14 +1756,14 @@ export function registerDeneyapBlocks() {
     init: function () {
       this.appendDummyInput()
         .appendField('3x4 Tuş Takımı Tanımla Satırlar')
-        .appendField(new Blockly.FieldDropdown(DENEYAP_DIGITAL_PINS), 'R1')
-        .appendField(new Blockly.FieldDropdown(DENEYAP_DIGITAL_PINS), 'R2')
-        .appendField(new Blockly.FieldDropdown(DENEYAP_DIGITAL_PINS), 'R3')
-        .appendField(new Blockly.FieldDropdown(DENEYAP_DIGITAL_PINS), 'R4')
+        .appendField(new PinDropdown('digital'), 'R1')
+        .appendField(new PinDropdown('digital'), 'R2')
+        .appendField(new PinDropdown('digital'), 'R3')
+        .appendField(new PinDropdown('digital'), 'R4')
         .appendField('Sütunlar')
-        .appendField(new Blockly.FieldDropdown(DENEYAP_DIGITAL_PINS), 'C1')
-        .appendField(new Blockly.FieldDropdown(DENEYAP_DIGITAL_PINS), 'C2')
-        .appendField(new Blockly.FieldDropdown(DENEYAP_DIGITAL_PINS), 'C3');
+        .appendField(new PinDropdown('digital'), 'C1')
+        .appendField(new PinDropdown('digital'), 'C2')
+        .appendField(new PinDropdown('digital'), 'C3');
       this.setPreviousStatement(true, null);
       this.setNextStatement(true, null);
       this.setColour('#0288d1');
@@ -1750,15 +1775,15 @@ export function registerDeneyapBlocks() {
     init: function () {
       this.appendDummyInput()
         .appendField('4x4 Tuş Takımı Tanımla Satırlar')
-        .appendField(new Blockly.FieldDropdown(DENEYAP_DIGITAL_PINS), 'R1')
-        .appendField(new Blockly.FieldDropdown(DENEYAP_DIGITAL_PINS), 'R2')
-        .appendField(new Blockly.FieldDropdown(DENEYAP_DIGITAL_PINS), 'R3')
-        .appendField(new Blockly.FieldDropdown(DENEYAP_DIGITAL_PINS), 'R4')
+        .appendField(new PinDropdown('digital'), 'R1')
+        .appendField(new PinDropdown('digital'), 'R2')
+        .appendField(new PinDropdown('digital'), 'R3')
+        .appendField(new PinDropdown('digital'), 'R4')
         .appendField('Sütunlar')
-        .appendField(new Blockly.FieldDropdown(DENEYAP_DIGITAL_PINS), 'C1')
-        .appendField(new Blockly.FieldDropdown(DENEYAP_DIGITAL_PINS), 'C2')
-        .appendField(new Blockly.FieldDropdown(DENEYAP_DIGITAL_PINS), 'C3')
-        .appendField(new Blockly.FieldDropdown(DENEYAP_DIGITAL_PINS), 'C4');
+        .appendField(new PinDropdown('digital'), 'C1')
+        .appendField(new PinDropdown('digital'), 'C2')
+        .appendField(new PinDropdown('digital'), 'C3')
+        .appendField(new PinDropdown('digital'), 'C4');
       this.setPreviousStatement(true, null);
       this.setNextStatement(true, null);
       this.setColour('#0288d1');
@@ -1792,7 +1817,7 @@ export function registerDeneyapBlocks() {
     init: function () {
       this.appendDummyInput()
         .appendField('SD Kart Başlat CS')
-        .appendField(new Blockly.FieldDropdown(DENEYAP_DIGITAL_PINS), 'CS');
+        .appendField(new PinDropdown('digital'), 'CS');
       this.setPreviousStatement(true, null);
       this.setNextStatement(true, null);
       this.setColour('#f5a623');
@@ -1886,6 +1911,24 @@ export function registerDeneyapBlocks() {
     }
   };
 
+  Blockly.Blocks['deneyap_http_get'] = {
+    init: function () {
+      this.appendValueInput('URL').setCheck('String').appendField('HTTP GET isteği gönder URL');
+      this.setOutput(true, 'Number');
+      this.setColour('#0277bd');
+      this.setTooltip('Verilen adrese HTTP GET isteği gönderir (örn. ThingSpeak update). HTTP durum kodunu verir (200 = başarılı); yanıt gövdesi "HTTP yanıtı" bloğuyla okunur.');
+    }
+  };
+
+  Blockly.Blocks['deneyap_http_response'] = {
+    init: function () {
+      this.appendDummyInput().appendField('Son HTTP yanıtı');
+      this.setOutput(true, 'String');
+      this.setColour('#0277bd');
+      this.setTooltip('Son HTTP GET isteğinin döndürdüğü metin.');
+    }
+  };
+
   Blockly.Blocks['deneyap_mqtt_connect'] = {
     init: function () {
       this.appendDummyInput()
@@ -1895,6 +1938,12 @@ export function registerDeneyapBlocks() {
         .appendField(new Blockly.FieldNumber(1883, 1), 'PORT')
         .appendField('İstemci ID')
         .appendField(new Blockly.FieldTextInput('DeneyapClient'), 'CLIENT_ID');
+      // Adafruit IO gibi kimlik doğrulama isteyen sunucular için (EPNİ Ortaokul 8. Bölüm)
+      this.appendDummyInput()
+        .appendField('Kullanıcı Adı')
+        .appendField(new Blockly.FieldTextInput(''), 'USER')
+        .appendField('Şifre / Anahtar')
+        .appendField(new Blockly.FieldTextInput(''), 'PASS');
       this.setPreviousStatement(true, null);
       this.setNextStatement(true, null);
       this.setColour('#0277bd');
@@ -1955,8 +2004,8 @@ export function registerDeneyapBlocks() {
       this.appendDummyInput()
         .appendField('LED Matris Başlat Adres')
         .appendField(new Blockly.FieldDropdown([
-          ['0x70', '0x70'],
-          ['0x74', '0x74']
+          ['0x0A (varsayılan)', '0x0A'], ['0x0B', '0x0B'], ['0x0C', '0x0C'],
+          ['0x0D', '0x0D']
         ]), 'ADDR');
       this.setPreviousStatement(true, null);
       this.setNextStatement(true, null);

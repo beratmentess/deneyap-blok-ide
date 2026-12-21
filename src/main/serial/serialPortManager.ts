@@ -1,5 +1,10 @@
 import { SerialPort } from 'serialport';
 import { SerialPortInfo } from '../../core/types';
+import { SUPPORTED_BOARDS } from '../../core/boards/boardDefinitions';
+
+// Deneyap kartlarındaki USB-seri yongaları: Espressif yerel USB (S2/S3/C3), Silicon Labs CP210x, WCH CH340.
+// Fare, klavye gibi USB cihazları seri port (COM) olmadığı için bu listeye hiç gelmez.
+const DENEYAP_USB_VIDS = ['303a', '10c4', '1a86'];
 
 export class SerialPortManager {
   private static instance: SerialPortManager;
@@ -18,29 +23,17 @@ export class SerialPortManager {
   public async listPorts(): Promise<SerialPortInfo[]> {
     try {
       const ports = await SerialPort.list();
-      return ports.map((p) => {
-        let friendlyName = p.path;
+      const list: SerialPortInfo[] = ports.map((p) => {
         const manufacturer = p.manufacturer || '';
         const vid = (p.vendorId || '').toLowerCase();
         const pid = (p.productId || '').toLowerCase();
+        const isDeneyap = DENEYAP_USB_VIDS.includes(vid) || /deneyap|turkish technology team/i.test(manufacturer);
+        const board = vid === '303a' ? SUPPORTED_BOARDS.find((b) => b.pid && b.pid.toLowerCase() === pid) : undefined;
 
-        // Detect if this is Deneyap or ESP32
-        const isDeneyap =
-          vid === '303a' ||
-          manufacturer.toLowerCase().includes('deneyap') ||
-          manufacturer.toLowerCase().includes('turkish technology team') ||
-          manufacturer.toLowerCase().includes('silicon labs') ||
-          manufacturer.toLowerCase().includes('wch') ||
-          vid === '10c4' ||
-          vid === '1a86';
-
-        if (manufacturer) {
-          friendlyName += ` (${manufacturer})`;
-        }
-
-        if (isDeneyap) {
-          friendlyName += ' [Deneyap / ESP Uyumlu]';
-        }
+        let friendlyName = p.path;
+        if (board) friendlyName += ` (${board.name})`;
+        else if (manufacturer) friendlyName += ` (${manufacturer})`;
+        if (isDeneyap) friendlyName += ' [Deneyap / ESP Uyumlu]';
 
         return {
           path: p.path,
@@ -48,23 +41,27 @@ export class SerialPortManager {
           vendorId: p.vendorId,
           productId: p.productId,
           serialNumber: p.serialNumber,
-          friendlyName
+          friendlyName,
+          isDeneyap,
+          boardId: board?.id
         };
       });
+      // Deneyap uyumlu portlar listenin başında
+      return list.sort((x, y) => Number(!!y.isDeneyap) - Number(!!x.isDeneyap));
     } catch (err) {
       console.error('Port listeleme hatası:', err);
       return [];
     }
   }
 
-  public open(
+  public async open(
     portPath: string,
     baudRate: number = 115200,
     onData: (chunk: string) => void
   ): Promise<boolean> {
-    return new Promise((resolve) => {
-      this.close(); // Close any currently open port
+    await this.close(); // Açık bir port varsa önce kapat
 
+    return new Promise((resolve) => {
       try {
         this.activePort = new SerialPort({
           path: portPath,
@@ -119,13 +116,27 @@ export class SerialPortManager {
     });
   }
 
-  public close(): boolean {
-    if (this.activePort && this.activePort.isOpen) {
-      this.activePort.close();
-    }
+  /**
+   * Portu kapatır ve işletim sistemi portu gerçekten bırakana kadar bekler.
+   * (Kapatma beklenmeden arduino-cli upload başlatılırsa "Access denied / port busy"
+   * hatası alınabilir.)
+   */
+  public close(): Promise<boolean> {
+    const port = this.activePort;
     this.activePort = null;
     this.onDataCallback = null;
-    return true;
+
+    if (!port || !port.isOpen) {
+      return Promise.resolve(false);
+    }
+
+    return new Promise((resolve) => {
+      port.removeAllListeners('data');
+      port.close((err) => {
+        if (err) console.error('Port kapatma hatası:', err.message);
+        resolve(true);
+      });
+    });
   }
 
   public isOpen(): boolean {

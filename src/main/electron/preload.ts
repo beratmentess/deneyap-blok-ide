@@ -1,7 +1,7 @@
-import { contextBridge, ipcRenderer } from 'electron';
-import { CompileOptions, UploadOptions, ProjectData } from '../../core/types';
+import { contextBridge, ipcRenderer, IpcRendererEvent } from 'electron';
+import type { CompileOptions, UploadOptions, ProjectData, ElectronAPI } from '../../core/types';
 
-contextBridge.exposeInMainWorld('electronAPI', {
+const api: ElectronAPI = {
   listPorts: () => ipcRenderer.invoke('serial:list-ports'),
   compile: (options: CompileOptions) => ipcRenderer.invoke('compiler:compile', options),
   upload: (options: UploadOptions) => ipcRenderer.invoke('uploader:upload', options),
@@ -12,19 +12,34 @@ contextBridge.exposeInMainWorld('electronAPI', {
   closeSerialMonitor: () => ipcRenderer.invoke('serial:close'),
   sendSerialData: (data: string) => ipcRenderer.invoke('serial:write', data),
 
-  onSerialData: (callback: (data: string) => void) => {
-    const subscription = (_event: any, value: string) => callback(value);
+  onSerialData: (callback) => {
+    const subscription = (_event: IpcRendererEvent, value: string) => callback(value);
     ipcRenderer.on('serial:data', subscription);
-    return () => ipcRenderer.removeListener('serial:data', subscription);
+    return () => {
+      ipcRenderer.removeListener('serial:data', subscription);
+    };
   },
 
-  onBuildLog: (callback: (log: string) => void) => {
-    const subscription = (_event: any, value: string) => callback(value);
+  onSerialClosed: (callback) => {
+    const subscription = () => callback();
+    ipcRenderer.on('serial:closed', subscription);
+    return () => {
+      ipcRenderer.removeListener('serial:closed', subscription);
+    };
+  },
+
+  onBuildLog: (callback) => {
+    const subscription = (_event: IpcRendererEvent, value: string) => callback(value);
     ipcRenderer.on('build:log', subscription);
-    return () => ipcRenderer.removeListener('build:log', subscription);
+    return () => {
+      ipcRenderer.removeListener('build:log', subscription);
+    };
   },
 
   saveProject: (project: ProjectData) => ipcRenderer.invoke('project:save', project),
   saveProjectAs: (project: ProjectData) => ipcRenderer.invoke('project:save-as', project),
-  loadProject: () => ipcRenderer.invoke('project:load')
-});
+  loadProject: () => ipcRenderer.invoke('project:load'),
+  resetProjectPath: () => ipcRenderer.invoke('project:reset-path')
+};
+
+contextBridge.exposeInMainWorld('electronAPI', api);

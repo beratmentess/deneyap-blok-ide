@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useLayoutEffect, useRef, useState } from 'react';
 import {
   FilePlus,
   FolderOpen,
@@ -63,7 +63,7 @@ const HoverButton: React.FC<{
       style={{
         ...style,
         ...(hovered && !disabled ? {
-          backgroundColor: hoverBg || '#353550',
+          backgroundColor: hoverBg || '#e5e7eb',
           transform: 'translateY(-1px)',
           boxShadow: '0 3px 10px rgba(0,0,0,0.3)'
         } : {}),
@@ -98,37 +98,59 @@ export const Header: React.FC<HeaderProps> = ({
   viewMode,
   onToggleViewMode
 }) => {
+  // Üst bar sığmazsa önce dosya düğmelerinin yazıları, sonra "Seri Monitör" yazısı,
+  // en son durum yazısı gizlenir. Ekran ölçeklemesinden (%125, %150) bağımsız çalışır.
+  const headerRef = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const el = headerRef.current;
+    if (!el) return;
+    const fit = () => {
+      for (let level = 0; level <= 5; level++) {
+        el.dataset.compact = String(level);
+        if (el.scrollWidth <= el.clientWidth + 1) break;
+      }
+    };
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [statusText, projectName, ports, selectedPort, selectedBoardId, viewMode]);
+
   return (
     <header
+      ref={headerRef}
+      className="app-header"
       style={{
+        overflow: 'hidden',
         height: '58px',
-        background: 'linear-gradient(180deg, #1e1e32 0%, #181828 100%)',
-        borderBottom: '1px solid #2d2d42',
+        background: '#ffffff',
+        borderTop: '3px solid #a3161a',
+        borderBottom: '1px solid #d5d9df',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'space-between',
-        padding: '0 16px',
-        gap: '12px'
+        padding: '0 10px',
+        gap: '8px'
       }}
     >
       {/* Brand & Project Name */}
       <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+        <div className="app-brand" style={{ display: 'flex', alignItems: 'center', gap: '10px', flexShrink: 0 }}>
           <img
             src={deneyapLogo}
-            alt="Deneyap Kart"
+            alt="Deneyap Blok IDE"
             style={{
               width: '36px',
               height: '36px',
               objectFit: 'contain',
-              borderRadius: '6px',
+              borderRadius: '8px',
               filter: 'drop-shadow(0 2px 4px rgba(0,0,0,0.3))'
             }}
           />
-          <div>
+          <div className="hdr-title">
             <div style={{
               fontWeight: 'bold',
-              fontSize: '14px',
+              fontSize: '15px',
               color: '#fff',
               letterSpacing: '0.5px',
               background: 'linear-gradient(90deg, #e74c3c, #f39c12, #3498db)',
@@ -137,12 +159,11 @@ export const Header: React.FC<HeaderProps> = ({
             }}>
               Deneyap Blok IDE
             </div>
-            <div style={{ fontSize: '10px', color: '#6c6c8a' }}>Tamamen Çevrimdışı</div>
           </div>
         </div>
 
         {/* Divider */}
-        <div style={{ width: '1px', height: '30px', backgroundColor: '#2d2d42' }} />
+        <div style={{ width: '1px', height: '30px', backgroundColor: '#e2e5ea' }} />
 
         {/* Mode Switcher: Blok vs Kod */}
         <button
@@ -158,27 +179,27 @@ export const Header: React.FC<HeaderProps> = ({
             fontWeight: 700,
             cursor: 'pointer',
             transition: 'all 0.2s ease-in-out',
-            backgroundColor: viewMode === 'code' ? '#dc2626' : '#27273f',
-            color: '#ffffff',
-            border: viewMode === 'code' ? '1px solid #ef4444' : '1px solid #3d3d5c',
+            backgroundColor: viewMode === 'code' ? '#dc2626' : '#f3f4f6',
+            color: viewMode === 'code' ? '#ffffff' : '#1f2937',
+            border: viewMode === 'code' ? '1px solid #ef4444' : '1px solid #d1d5db',
             boxShadow: viewMode === 'code' ? '0 0 12px rgba(220, 38, 38, 0.45)' : 'none'
           }}
         >
           {viewMode === 'code' ? (
             <>
               <Blocks size={15} color="#ffffff" />
-              <span>🧩 Blok Modu</span>
+              <span className="hdr-label-xs">🧩 Blok Modu</span>
             </>
           ) : (
             <>
-              <Code2 size={15} color="#38bdf8" />
-              <span>&lt;/&gt; Kod Yaz</span>
+              <Code2 size={15} color="#0284c7" />
+              <span className="hdr-label-xs">Kod Yaz</span>
             </>
           )}
         </button>
 
         {/* Divider */}
-        <div style={{ width: '1px', height: '30px', backgroundColor: '#2d2d42' }} />
+        <div style={{ width: '1px', height: '30px', backgroundColor: '#e2e5ea' }} />
 
         {/* Project name input */}
         <input
@@ -187,37 +208,37 @@ export const Header: React.FC<HeaderProps> = ({
           onChange={(e) => onProjectNameChange(e.target.value)}
           placeholder="Proje Adı"
           style={{
-            backgroundColor: '#232336',
-            border: '1px solid #3d3d5c',
+            backgroundColor: '#ffffff',
+            border: '1px solid #d1d5db',
             borderRadius: '6px',
             padding: '5px 10px',
-            color: '#fff',
+            color: '#1f2937',
             fontSize: '12px',
             outline: 'none',
-            width: '130px',
+            width: '115px',
             transition: 'border-color 0.2s'
           }}
-          onFocus={(e) => e.target.style.borderColor = '#5b6abf'}
-          onBlur={(e) => e.target.style.borderColor = '#3d3d5c'}
+          onFocus={(e) => e.target.style.borderColor = '#0284c7'}
+          onBlur={(e) => e.target.style.borderColor = '#d1d5db'}
         />
 
         {/* File Actions */}
         <div style={{ display: 'flex', gap: '4px' }}>
           <HoverButton onClick={onNewProject} title="Yeni Proje" style={btnStyle}>
             <FilePlus size={15} />
-            Yeni
+            <span className="hdr-label">Yeni</span>
           </HoverButton>
           <HoverButton onClick={onOpenProject} title="Proje Aç (.dblock)" style={btnStyle}>
             <FolderOpen size={15} />
-            Aç
+            <span className="hdr-label">Aç</span>
           </HoverButton>
           <HoverButton onClick={onSaveProject} title="Projeyi Kaydet" style={btnStyle}>
             <Save size={15} />
-            Kaydet
+            <span className="hdr-label">Kaydet</span>
           </HoverButton>
           <HoverButton onClick={onSaveProjectAs} title="Farklı Kaydet" style={btnStyle}>
             <SaveAll size={15} />
-            Farklı Kaydet
+            <span className="hdr-label">Farklı Kaydet</span>
           </HoverButton>
         </div>
       </div>
@@ -305,7 +326,7 @@ export const Header: React.FC<HeaderProps> = ({
           hoverBg="#2470c0"
         >
           <Terminal size={16} />
-          Seri Monitör
+          <span className="hdr-label-sm">Seri Monitör</span>
         </HoverButton>
 
         {/* Status Indicator */}
@@ -323,7 +344,7 @@ export const Header: React.FC<HeaderProps> = ({
                 ? 'rgba(16, 172, 132, 0.15)'
                 : statusType === 'working'
                 ? 'rgba(255, 159, 67, 0.15)'
-                : 'rgba(255, 255, 255, 0.05)',
+                : '#f3f4f6',
             border: `1px solid ${
               statusType === 'error'
                 ? '#ee5253'
@@ -331,7 +352,7 @@ export const Header: React.FC<HeaderProps> = ({
                 ? '#10ac84'
                 : statusType === 'working'
                 ? '#ff9f43'
-                : '#3d3d5c'
+                : '#d1d5db'
             }`,
             fontSize: '11px',
             fontWeight: 500,
@@ -342,7 +363,7 @@ export const Header: React.FC<HeaderProps> = ({
                 ? '#1dd1a1'
                 : statusType === 'working'
                 ? '#feca57'
-                : '#8e8ea0',
+                : '#4b5563',
             transition: 'all 0.3s ease'
           }}
         >
@@ -352,7 +373,7 @@ export const Header: React.FC<HeaderProps> = ({
           {statusType === 'idle' && (
             <span style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: '#10ac84' }} />
           )}
-          <span>{statusText}</span>
+          <span className="hdr-status" title={statusText}>{statusText}</span>
         </div>
       </div>
     </header>
@@ -360,12 +381,12 @@ export const Header: React.FC<HeaderProps> = ({
 };
 
 const btnStyle: React.CSSProperties = {
-  backgroundColor: '#252538',
-  border: '1px solid #3d3d5c',
+  backgroundColor: '#f3f4f6',
+  border: '1px solid #d1d5db',
   borderRadius: '6px',
-  color: '#c8d6e5',
-  padding: '6px 10px',
-  fontSize: '12px',
+  color: '#1f2937',
+  padding: '7px 10px',
+  fontSize: '13px',
   cursor: 'pointer',
   display: 'flex',
   alignItems: 'center',
@@ -377,22 +398,22 @@ const actionBtnStyle: React.CSSProperties = {
   border: 'none',
   borderRadius: '8px',
   color: '#ffffff',
-  padding: '8px 16px',
-  fontSize: '12px',
+  padding: '8px 14px',
+  fontSize: '13px',
   fontWeight: 'bold',
   cursor: 'pointer',
   display: 'flex',
   alignItems: 'center',
   gap: '6px',
-  boxShadow: '0 2px 8px rgba(0,0,0,0.3)',
+  boxShadow: '0 2px 8px rgba(0,0,0,0.15)',
   transition: 'all 0.2s ease'
 };
 
 const selectStyle: React.CSSProperties = {
-  backgroundColor: '#252538',
-  border: '1px solid #3d3d5c',
+  backgroundColor: '#ffffff',
+  border: '1px solid #d1d5db',
   borderRadius: '6px',
-  color: '#fff',
+  color: '#1f2937',
   padding: '6px 8px',
   fontSize: '12px',
   outline: 'none',

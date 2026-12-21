@@ -1,10 +1,54 @@
 import * as Blockly from 'blockly/core';
 
+const TR_CHAR_MAP: Record<string, string> = {
+  ç: 'c', Ç: 'C', ğ: 'g', Ğ: 'G', ı: 'i', İ: 'I',
+  ö: 'o', Ö: 'O', ş: 's', Ş: 'S', ü: 'u', Ü: 'U'
+};
+
+const CPP_RESERVED = new Set([
+  'auto', 'bool', 'break', 'case', 'char', 'class', 'const', 'continue', 'default',
+  'delete', 'do', 'double', 'else', 'enum', 'extern', 'false', 'float', 'for', 'goto',
+  'if', 'inline', 'int', 'long', 'new', 'namespace', 'operator', 'private', 'protected',
+  'public', 'register', 'return', 'short', 'signed', 'sizeof', 'static', 'struct',
+  'switch', 'template', 'this', 'true', 'typedef', 'union', 'unsigned', 'using',
+  'virtual', 'void', 'volatile', 'while', 'setup', 'loop', 'String', 'byte', 'word'
+]);
+
+/**
+ * Kullanıcının verdiği (Türkçe karakter / boşluk içerebilen) adı geçerli bir C++
+ * tanımlayıcısına dönüştürür. Değişken, fonksiyon ve "adresini al" bloklarının hepsi
+ * aynı dönüşümü kullanmalıdır; aksi halde tanım ile kullanım farklı isim üretir.
+ */
+export function toCppIdentifier(name: unknown, fallback = 'degisken'): string {
+  let id = String(name ?? '')
+    .replace(/[çÇğĞıİöÖşŞüÜ]/g, (ch) => TR_CHAR_MAP[ch] || ch)
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .replace(/[^a-zA-Z0-9_]/g, '_');
+  if (!id || /^_+$/.test(id)) id = fallback;
+  if (/^[0-9]/.test(id)) id = '_' + id;
+  if (CPP_RESERVED.has(id)) id = id + '_';
+  return id;
+}
+
+/** Metni çift tırnaklı geçerli bir C++ string literal'ine dönüştürür. */
+export function toCppStringLiteral(text: unknown): string {
+  const escaped = String(text ?? '')
+    .replace(/\\/g, '\\\\')
+    .replace(/"/g, '\\"')
+    .replace(/\r/g, '\\r')
+    .replace(/\n/g, '\\n')
+    .replace(/\t/g, '\\t');
+  return `"${escaped}"`;
+}
+
 export class CppGenerator extends Blockly.Generator {
   public includes: Set<string> = new Set();
   public declarations: Map<string, string> = new Map();
   public setups: Map<string, string> = new Map();
   public userFunctions: Map<string, string> = new Map();
+  /** Global değişkenler ve C++ türleri (int < float < String önceliği ile yükseltilir) */
+  public variableTypes: Map<string, string> = new Map();
 
   constructor() {
     super('CPP');
@@ -64,11 +108,24 @@ export class CppGenerator extends Blockly.Generator {
     this.userFunctions.set(key, code);
   }
 
+  /**
+   * Global bir değişken bildirir. Aynı değişken farklı türlerle kullanılırsa
+   * daha kapsayıcı tür seçilir (int -> float -> String).
+   */
+  public declareVariable(name: string, type: string = 'int') {
+    const rank = (t: string) => (t === 'String' ? 3 : t === 'float' ? 2 : t === 'int' ? 1 : 0);
+    const current = this.variableTypes.get(name);
+    if (!current || rank(type) > rank(current)) {
+      this.variableTypes.set(name, type);
+    }
+  }
+
   public resetGenerator() {
     this.includes.clear();
     this.declarations.clear();
     this.setups.clear();
     this.userFunctions.clear();
+    this.variableTypes.clear();
 
     // Default include
     this.includes.add('#include <Arduino.h>');
@@ -96,6 +153,13 @@ export class CppGenerator extends Blockly.Generator {
     this.resetGenerator();
 
     if (!workspace) return '';
+
+    // Çalışma alanındaki tüm değişkenleri (yalnızca okunanlar dahil) global olarak bildir.
+    // Aksi halde sadece "al" bloğu ile kullanılan bir değişken derlemede
+    // "was not declared in this scope" hatası verir.
+    for (const v of workspace.getVariableMap().getAllVariables()) {
+      this.declareVariable(toCppIdentifier(v.getName(), 'x'));
+    }
 
     const topBlocks = workspace.getTopBlocks(true);
     let loopCode = '';
@@ -130,9 +194,9 @@ export class CppGenerator extends Blockly.Generator {
       const line = this.blockToCode(block);
       if (typeof line === 'string') {
         loopCode += line;
-      } else if (Array.isArray(line)) {
-        loopCode += line[0];
       }
+      // Bir yere bağlanmamış değer (çıkışlı) blokları tek başına geçerli bir C++ satırı
+      // değildir (ör. String("...") ;'suz); bunlar koda eklenmez.
     }
 
     // Build the complete C++ sketch
@@ -147,10 +211,13 @@ export class CppGenerator extends Blockly.Generator {
     fullSketch += '\n';
 
     // 2. Global declarations
-    if (this.declarations.size > 0) {
+    if (this.declarations.size > 0 || this.variableTypes.size > 0) {
       fullSketch += '// --- Değişkenler ve Modül Tanımları ---\n';
       for (const [, decl] of this.declarations) {
         fullSketch += `${decl}\n`;
+      }
+      for (const [name, type] of this.variableTypes) {
+        fullSketch += type === 'String' ? `String ${name} = "";\n` : `${type} ${name} = 0;\n`;
       }
       fullSketch += '\n';
     }

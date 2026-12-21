@@ -13,13 +13,15 @@ export class ToolchainManager {
   private constructor() {
     const appPath = app.getAppPath();
     const exeDir = path.dirname(app.getPath('exe'));
-    const potentialPaths = [
-      path.join(process.cwd(), 'toolchain'),
-      path.join(appPath, 'toolchain'),
+    const devPaths = [path.join(process.cwd(), 'toolchain'), path.join(appPath, 'toolchain')];
+    const packagedPaths = [
       path.join(process.resourcesPath || '', 'toolchain'),
-      path.join(exeDir, 'toolchain'),
-      path.join(exeDir, 'resources', 'toolchain')
+      path.join(exeDir, 'resources', 'toolchain'),
+      path.join(exeDir, 'toolchain')
     ];
+    // Paketlenmiş .exe yalnızca kendi kurulum klasöründeki derleyiciyi kullanır. Çalışma klasörü
+    // (kısayolun "Başlangıç konumu") hiç aranmaz: oradaki yabancı bir arduino-cli.exe çalıştırılmasın.
+    const potentialPaths = app.isPackaged ? packagedPaths : [...devPaths, ...packagedPaths];
 
     let foundDir = potentialPaths[0];
     for (const p of potentialPaths) {
@@ -133,7 +135,7 @@ directories:
   downloads: "${downloadsDir}"
   user: "${userDir}"
 library:
-  enable_unsafe_install: true
+  enable_unsafe_install: false
 `;
 
     try {

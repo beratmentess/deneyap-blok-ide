@@ -26,12 +26,19 @@ export const SerialMonitorModal: React.FC<SerialMonitorModalProps> = ({
 
   useEffect(() => {
     // Listen for incoming serial data from main process
-    const cleanup = (window as any).electronAPI?.onSerialData((chunk: string) => {
+    const cleanup = window.electronAPI?.onSerialData((chunk: string) => {
       setDataLogs((prev) => [...prev, chunk]);
+    });
+
+    // Ana süreç portu kapattığında (ör. karta yükleme öncesi) bağlantı durumunu güncelle
+    const cleanupClosed = window.electronAPI?.onSerialClosed(() => {
+      setIsConnected(false);
+      setDataLogs((prev) => [...prev, '\n[BİLGİ] Karta yükleme için seri port bağlantısı kapatıldı.\n']);
     });
 
     return () => {
       if (cleanup) cleanup();
+      if (cleanupClosed) cleanupClosed();
     };
   }, []);
 
@@ -45,7 +52,7 @@ export const SerialMonitorModal: React.FC<SerialMonitorModalProps> = ({
 
   const handleToggleConnect = async () => {
     if (isConnected) {
-      await (window as any).electronAPI?.closeSerialMonitor();
+      await window.electronAPI?.closeSerialMonitor();
       setIsConnected(false);
       setDataLogs((prev) => [...prev, '\n[BİLGİ] Seri port bağlantısı kesildi.\n']);
     } else {
@@ -54,7 +61,7 @@ export const SerialMonitorModal: React.FC<SerialMonitorModalProps> = ({
         return;
       }
       setDataLogs((prev) => [...prev, `\n[BİLGİ] ${selectedPort} (${baudRate} baud) bağlanıyor...\n`]);
-      const ok = await (window as any).electronAPI?.openSerialMonitor(selectedPort, baudRate);
+      const ok = await window.electronAPI?.openSerialMonitor(selectedPort, baudRate);
       if (ok) {
         setIsConnected(true);
         setDataLogs((prev) => [...prev, `[✓ BİLGİ] Bağlantı başarılı!\n`]);
@@ -73,7 +80,7 @@ export const SerialMonitorModal: React.FC<SerialMonitorModalProps> = ({
     }
 
     const toSend = inputVal + '\n';
-    await (window as any).electronAPI?.sendSerialData(toSend);
+    await window.electronAPI?.sendSerialData(toSend);
     setDataLogs((prev) => [...prev, `> ${inputVal}\n`]);
     setInputVal('');
   };
@@ -135,7 +142,7 @@ export const SerialMonitorModal: React.FC<SerialMonitorModalProps> = ({
           <button
             onClick={() => {
               if (isConnected) {
-                (window as any).electronAPI?.closeSerialMonitor();
+                window.electronAPI?.closeSerialMonitor();
                 setIsConnected(false);
               }
               onClose();

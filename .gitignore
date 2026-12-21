@@ -10,6 +10,10 @@ release/
 toolchain/*
 !toolchain/.gitkeep
 
+# Güncelleme imza anahtarları (gizli anahtar asla depoya girmez)
+*.pem
+*.key
+
 # Logs and OS files
 *.log
 .DS_Store

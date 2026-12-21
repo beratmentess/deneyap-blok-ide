@@ -1,199 +1,161 @@
 <p align="center">
-  <img src="src/renderer/assets/deneyap-logo.png" alt="Deneyap Blok IDE" width="160" />
+  <img src="docs/logo.png" alt="Deneyap Blok IDE" width="260" />
 </p>
 
 <h1 align="center">Deneyap Blok IDE</h1>
 
 <p align="center">
-  <b>Windows Üzerinde %100 Çevrimdışı (Offline) Çalışan Deneyap Kart Blok Tabanlı Programlama IDE'si</b><br>
-  <i>Google Blockly &bull; Yerel C++ Kod Üretimi &bull; Gömülü Offline Derleyici (Xtensa/RISC-V) &bull; USB Doğrudan Yükleme &bull; Dahili Seri Monitör</i>
+  <b>Windows üzerinde tamamen çevrimdışı çalışan, Deneyap kartları için blok tabanlı programlama ortamı</b><br>
+  <i>Blockly bloklar &bull; Canlı C++ kodu &bull; Gömülü derleyici &bull; USB ile tek tıkla yükleme &bull; Seri monitör</i>
 </p>
 
 <p align="center">
-  <a href="https://github.com/beratmentess/deneyap-blok-ide/releases"><img src="https://img.shields.io/github/v/release/beratmentess/deneyap-blok-ide?color=orange&label=S%C3%BCr%C3%BCm" alt="Release" /></a>
-  <img src="https://img.shields.io/badge/Platform-Windows-0078D6?logo=windows&logoColor=white" alt="Platform Windows" />
-  <img src="https://img.shields.io/badge/Offline-%25100%20Internetsiz-success" alt="Offline" />
-  <img src="https://img.shields.io/badge/Blockly-Google%20Blockly%20(Tr)-blue" alt="Blockly" />
-  <img src="https://img.shields.io/badge/Deneyap%20Core-v2.1.1-red" alt="Deneyap Core" />
-  <img src="https://img.shields.io/badge/License-MIT-green" alt="License" />
+  <a href="https://github.com/beratmentess/deneyap-blok-ide/releases/latest"><img src="https://img.shields.io/github/v/release/beratmentess/deneyap-blok-ide?color=orange&label=S%C3%BCr%C3%BCm" alt="Sürüm" /></a>
+  <img src="https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011%20(64--bit)-0078D6?logo=windows&logoColor=white" alt="Windows" />
+  <img src="https://img.shields.io/badge/%C4%B0nternet-gerekmez-success" alt="Çevrimdışı" />
+  <img src="https://img.shields.io/badge/Kart-8%20Deneyap%20modeli-red" alt="8 kart" />
+  <img src="https://img.shields.io/badge/Lisans-MIT-green" alt="MIT" />
 </p>
 
 ---
 
-## 📌 Bu Proje Nedir?
+## 📥 İndir ve Çalıştır (GitHub bilmeyenler için)
 
-**Deneyap Blok IDE**, T3 Vakfı ve Sanayi ve Teknoloji Bakanlığı öncülüğünde geliştirilen milli geliştirme kartımız **Deneyap Kart** ailesi için tasarlanmış, **bilgisayarda hiçbir internet bağlantısına veya harici web tarayıcısına ihtiyaç duymadan çalışan** modern bir masaüstü IDE'dir.
+> Bilgisayarınızda **Python, C++, Arduino IDE, Node.js veya internet gerekmez.** Derleyici, karta yükleme aracı ve tüm kütüphaneler tek dosyanın içindedir.
 
-Atölyelerde, TEKNOFEST hazırlıklarında veya internet erişiminin kısıtlı olduğu sınıf ortamlarında Deneyap Kart'ları bloklarla kodlamak ve USB üzerinden tek tıkla karta yüklemek için geliştirilmiştir.
+1. **[Releases (Sürümler) sayfasını açın](https://github.com/beratmentess/deneyap-blok-ide/releases/latest)** ve **Assets** başlığının altındaki **`Deneyap-Blok-IDE-Kurulum.exe`** dosyasını indirin (yaklaşık 450 MB).
+2. İndirilen dosyayı kalıcı olarak durmasını istediğiniz bir klasöre taşıyın (ör. `Belgeler`) ve **çift tıklayın**. Dosyalar, kurulum dosyasının bulunduğu klasörün içine **`Deneyap Blok IDE`** adlı klasöre çıkarılır.
+   - Çıkarma işlemi diske ~3,2 GB yer kaplar ve birkaç dakika sürebilir; bitene kadar pencereyi kapatmayın.
+   - ⚠️ `C:\Program Files` içinde çalıştırmayın; yazma izni olan bir klasör seçin.
+3. **`Deneyap Blok IDE`** klasörünü açıp **`Deneyap Blok IDE.exe`** dosyasına çift tıklayın. İlk açılışta **masaüstüne kısayol** kendiliğinden eklenir; sonraki açılışlarda bu kısayolu kullanabilirsiniz. İndirdiğiniz kurulum dosyasını artık silebilirsiniz.
+4. Deneyap kartınızı USB ile takın. Kart **otomatik algılanır**; üst bardan kart modelini ve portu kontrol edin, blokları birleştirip **Derle** ve **Yükle**'ye basın.
 
----
+### Güncellemeler
 
-## 🚀 Nasıl Kullanılır? (Durum A ve Durum B Seçenekleri)
+Uygulama internete bağlıyken yeni sürüm olup olmadığına arka planda kendisi bakar. Yeni sürüm varsa sessizce indirir, doğrular ve **uygulamayı kapattığınızda** uygular; bir sonraki açılışta yeni sürüm çalışır. Karta kod yüklerken ya da çalışırken hiçbir şey kesilmez, projelerinize dokunulmaz. İnternet yoksa hiçbir uyarı çıkmaz, uygulama normal şekilde çevrimdışı çalışır.
 
-Bu projeyi kullanım amacınıza göre iki farklı yöntemle bilgisayarınızda çalıştırabilirsiniz:
+### "Windows bilgisayarınızı korudu" uyarısı çıkarsa
 
-### 🟢 DURUM B: Doğrudan Çalıştırma (Son Kullanıcılar / Öğrenciler / Öğretmenler)
+Uygulama ücretli bir kod imzalama sertifikasıyla imzalanmadığı için Windows SmartScreen ilk açılışta uyarı gösterebilir. Dosya güvenlidir; şu şekilde açabilirsiniz:
 
-> **Hedef Kitle:** Bilgisayarında Node.js, Python veya terminal araçları bulunmayan; tek tıkla kurulumsuz `.exe` üzerinden Deneyap Kart'ını bloklarla kodlamak isteyen herkes.  
-> **İnternet Gereksinimi:** **%0 (Tamamen Çevrimdışı)**
+1. Uyarı penceresinde **"Ek bilgi"** yazısına tıklayın.
+2. Görünen **"Yine de çalıştır"** düğmesine basın.
 
-1. **İndirin:**
-   - [Releases (Sürümler)](https://github.com/beratmentess/deneyap-blok-ide/releases) sayfasına gidin.
-   - En güncel sürümün altından **`Deneyap-Blok-IDE-v1.0.0-Windows-x64-Full-Offline.7z`** paketini indirin.
-2. **Arşivden Çıkartın:**
-   - İndirdiğiniz arşive sağ tıklayıp klasöre çıkartın (Windows 11 doğrudan ayıklar, Windows 10 için 7-Zip/WinRAR kullanabilirsiniz).
-3. **Çift Tıklayıp Başlatın:**
-   - Klasör içindeki **`Deneyap Blok IDE.exe`** dosyasına çift tıklayın.
-4. **Hemen Kodlayın:**
-   - Deneyap Kart'ınızı USB kablosuyla bilgisayara takın.
-   - Üst menüden kart modelinizi ve algılanan COM portunu seçin.
-   - Bloklarınızı birleştirin, **"Derle"** ve **"Yükle"** butonlarına basın. Kodunuz tamamen yerel derleyiciyle derlenip doğrudan USB üzerinden Deneyap Kart'ınıza yüklenecektir!
+Tarayıcı indirirken *"bu dosya sık indirilmiyor"* derse **"Sakla"** seçeneğini seçin. Antivirüs programınız yanlışlıkla uyarı verirse dosyayı izin verilenlere ekleyebilirsiniz.
 
----
+### Kart takınca port görünmüyorsa (USB sürücüsü)
 
-### 🟡 DURUM A: Kaynak Koddan Çalıştırma (Geliştiriciler & Açık Kaynak Katkıcıları)
+| Kart | Sürücü |
+|---|---|
+| Deneyap Mini, Mini v2, Kart 1A v2, Kart 1A v3, Kart G, Kart v2 | **Gerekmez** (Windows 10/11 kendi tanır) |
+| Deneyap Kart, Deneyap Kart 1A | Genelde Windows Update ile kendiliğinden kurulur. Kurulmazsa kartın USB çipine göre: [CP210x sürücüsü (Silicon Labs)](https://www.silabs.com/developer-tools/usb-to-uart-bridge-vcp-drivers) veya [CH340 sürücüsü (WCH)](https://www.wch-ic.com/downloads/CH341SER_EXE.html) |
 
-> **Hedef Kitle:** Projenin kaynak kodlarını incelemek, yeni Deneyap blokları veya sensör kütüphaneleri eklemek, arayüzü özelleştirmek veya projeyi sıfırdan derlemek isteyen yazılımcılar.  
-> **Ön Koşul:** Bilgisayarınızda **Node.js** (v18+) ve **Git** kurulu olmalıdır.
-
-1. **Depoyu Klonlayın:**
-   ```bash
-   git clone https://github.com/beratmentess/deneyap-blok-ide.git
-   cd deneyap-blok-ide
-   ```
-
-2. **Node.js Bağımlılıklarını Kurun:**
-   ```bash
-   npm install
-   ```
-
-3. **Yerel Derleyici Paketlerini İndirin (Tek Seferlik Kurulum):**
-   ```bash
-   npm run setup-toolchain
-   ```
-   *Bu betik `arduino-cli.exe` ve Deneyap ESP32 Core paketlerini `toolchain/` klasörüne otomatik olarak kurar.*
-
-4. **Geliştirici Arayüzünü Başlatın (Hot-Reload):**
-   ```bash
-   npm run dev
-   ```
-
-5. **Kendi Bağımsız `.exe` Paketinizi Üretin:**
-   ```bash
-   npm run package
-   ```
-   *Üretilen bağımsız Windows uygulaması `release/win-unpacked/Deneyap Blok IDE.exe` konumunda hazır olur.*
+Ayrıca kablonun yalnızca şarj kablosu değil **veri kablosu** olduğundan emin olun.
 
 ---
 
-### ⚖️ Durum A ve Durum B Karşılaştırma Tablosu
-
-| Kriter | 🟢 Durum B (Hazır .exe - Taşınabilir) | 🟡 Durum A (Kaynak Kod Geliştirme) |
-|---|---|---|
-| **Kullanıcı Profili** | Öğrenci, Öğretmen, Atölye, Yarışma Ekipleri | Yazılımcı, Açık Kaynak Geliştirici |
-| **Gereken Ön Kurulum** | **Hiçbir şey gerekmez** (Zero Dependencies) | Node.js (v18+) & Git |
-| **Terminal / Komut Satırı** | ❌ Gerekmez |  Gerekir (`npm`) |
-| **Başlatma Süresi** | ⚡ 10 saniye (ZIP'ten çıkar & tıkla) | ⏳ 3-5 dakika (bağımlılık + derleme) |
-| **Kod Geliştirme İmkanı** | ❌ Yalnızca Blok IDE Kullanımı |  Tüm React, TS ve Blockly kodlarına müdahale |
-| **İnternetsiz Çalışma** |  %100 Çevrimdışı |  Kurulumdan sonra %100 Çevrimdışı |
-| **Dosya Konumu** | [Releases Sayfası](https://github.com/beratmentess/deneyap-blok-ide/releases) | Ana Depo (`git clone`) |
-
----
-
-## ✨ Temel Özellikler
+## ✨ Özellikler
 
 | Özellik | Açıklama |
 |---|---|
-| **%100 Çevrimdışı Çalışma** | CDN kullanılmaz. Blockly, `arduino-cli`, Xtensa GCC (`esp-x32`), RISC-V GCC (`esp-rv32`) ve `esptool` uygulamanın içine yerleşiktir. |
-| **Tam Türkçe Arayüz** | Tüm kategoriler, bloklar, açıklamalar, terminal logları ve ipuçları Türkçedir. |
-| **Canlı C++ Kod Önizleme** | Blokları sürüklediğiniz anda sağ panelde standart Arduino/ESP32 C++ kodu (`#include <Arduino.h>`, `setup()`, `loop()`) renklendirilmiş olarak akar. |
-| **Otomatik COM Port Algılama** | Kart takıldığında USB Vendor ID / Product ID'ye göre kartı otomatik tanır. |
-| **Doğrudan USB Yükleme** | "Yükle" dendiğinde Blok &rarr; C++ &rarr; Yerel Derleme &rarr; USB Flaşlama zinciri arka planda çalışır. |
-| **Dahili Seri Monitör** | Harici bir uygulama açmadan IDE içinde baud hızı ayarı, veri gönderme/okuma ve otomatik kaydırma. |
-| **Proje Dosyası (`.dblock`)** | Blok çalışma alanı, seçili kart ve proje ayarları tek bir `.dblock` dosyasında saklanır, açılır ve farklı kaydedilebilir. |
+| **Tamamen çevrimdışı** | Blockly, `arduino-cli`, Xtensa ve RISC-V derleyicileri, `esptool` ve tüm kütüphaneler uygulamanın içinde gelir. |
+| **Resmi Deneyap Blok görünümü** | Kategoriler ve bloklar resmi Deneyap Blok sitesindekiyle aynı düzende: renk kutusuyla renk seçimi, tıklanarak çizilen LED matris deseni, OLED, RTC, Bluetooth, algılayıcılar. |
+| **230+ blok, 26 kategori** | Giriş/Çıkış, Saat, Dizi, Step Motor, Servo, LCD, Ses, Seri, Algılayıcılar, RGB LED, Bluetooth, Kızılötesi, RFID, Tuş Takımı, SD Kart, Nesnelerin İnterneti, Deneyap LED Matris / OLED / Algılayıcı modülleri. |
+| **8 Deneyap kartı** | Kart seçilince pin menüleri o kartın pinlerine göre değişir; kartta olmayan pin veya özellik kullanılırsa derlemeden önce uyarı verilir. |
+| **Otomatik kart ve port algılama** | Kart takıldığında USB kimliğinden model tanınır; fare, klavye gibi diğer USB cihazlarıyla karışmaz. |
+| **Canlı C++ kodu** | Bloklar değiştikçe sağ panelde Arduino C++ kodu güncellenir. İstenirse **Kod Yaz** moduyla doğrudan C++ yazılabilir. |
+| **EPNİ etkinlikleri** | EPNİ Ortaokul ve Lise kitaplarındaki 35 etkinliğin hazır örnekleri `examples/epni` klasöründedir (bkz. [kapsam belgesi](docs/EPNI_ETKINLIK_KAPSAMI.md)). |
+| **Seri monitör** | Baud hızı, veri gönderme/okuma ve otomatik kaydırma uygulama içinde. |
+| **Proje dosyası (`.dblock`)** | Bloklar, seçili kart ve proje adı tek dosyada saklanır. |
 
 ---
 
-## 🧩 Desteklenen Blok Kategorileri (25+ Özel Blok)
+## 🎯 Desteklenen Kartlar
 
-- 🔷 **Deneyap:** Dahili kullanıcı butonu (`GPKEY`) okuma.
-- 🔌 **Giriş / Çıkış (GPIO):** Dijital pin yaz/oku, Analog pin oku (0-4095), PWM çıkışı (0-255).
-- 💡 **Dahili RGB LED:** Hazır renk seçimi (Kırmızı, Yeşil, Mavi vb.) veya RGB 0-255 tonlama (Active-Low sürücü uyumlu).
-- ⏱️ **Zaman:** Milisaniye gecikme (`delay`), çalışma zamanı sayacı (`millis`).
-- 🧠 **Mantık & Matematik & Döngü:** Eğer/değilse, karşılaştırmalar, döngüler, rastgele sayı, aritmetik işlemler.
-- 🔤 **Metin & Değişken & Fonksiyon:** Metin birleştirme, değişken tanımlama/atama, özel fonksiyon oluşturma ve çağırma.
-- ⚙️ **Servo Motor:** Açı konumlandırma (`ESP32Servo`).
-- 🔊 **Ses (Buzzer):** İstenen frekans ve sürede ton çalma, buzzer susturma.
-- 📟 **LCD I2C Ekran:** `LiquidCrystal_I2C` ile 16x2 ve 20x4 ekran başlatma, koordinata yazı yazma, temizleme.
-- 🔄 **Step Motor:** `Stepper` ile 28BYJ-48 motorlarda adım sayısı ve RPM hız kontrolü.
-- 🏷️ **RFID Modülü:** `MFRC522` SPI kart algılama ve UID okuma.
-- 📡 **Bluetooth (Classic):** Dahili Bluetooth başlatma, veri gönderme ve okuma.
-- 📏 **Algılayıcılar:** HC-SR04 / Deneyap Ultrasonik modülü ile cm cinsinden mesafe okuma.
+| Kart | Mikrodenetleyici | FQBN | Not |
+|---|---|---|---|
+| **Deneyap Kart** | ESP32 | `deneyap:esp32:deneyapkart` | Dahili IMU, mikrofon, RGB LED, klasik Bluetooth |
+| **Deneyap Kart 1A** | ESP32 | `deneyap:esp32:deneyapkart1A` | Adreslenebilir RGB LED, klasik Bluetooth |
+| **Deneyap Kart 1A v2** | ESP32-S3 | `deneyap:esp32:deneyapkart1Av2` | Yerel USB, BLE |
+| **Deneyap Kart 1A v3** | ESP32-S3 | `deneyap:esp32:deneyapkart1Av3` | Yerel USB, BLE |
+| **Deneyap Mini** | ESP32-S2 | `deneyap:esp32:deneyapmini` | Yerel USB, Bluetooth yok |
+| **Deneyap Mini v2** | ESP32-S2 | `deneyap:esp32:deneyapminiv2` | Yerel USB, Bluetooth yok |
+| **Deneyap Kart G** | ESP32-C3 (RISC-V) | `deneyap:esp32:deneyapkartg` | Yerel USB, BLE |
+| **Deneyap Kart v2** | ESP32-S3 | `deneyap:esp32:deneyapkartv2` | Yerel USB, BLE |
 
----
-
-## 🎯 Desteklenen Deneyap Kart Modelleri
-
-IDE içerisindeki üst açılır menüden kart değiştirildiğinde pin haritaları ve derleme hedefleri (FQBN) otomatik olarak güncellenir:
-
-| Kart Adı | Mikrodenetleyici | Mimari | FQBN Tanımı | Dahili Özellikler |
-|---|---|---|---|---|
-| **Deneyap Kart** | ESP32-WROVER | Xtensa Dual-Core | `deneyap:esp32:deneyapkart` | IMU (LSM6DSM), Mikrofon, RGB LED |
-| **Deneyap Kart 1A** | ESP32-WROOM-32 | Xtensa Dual-Core | `deneyap:esp32:deneyapkart1A` | RGB LED, Wi-Fi / Bluetooth |
-| **Deneyap Kart 1A v2** | ESP32-S3 | Xtensa Dual-Core | `deneyap:esp32:deneyapkart1Av2` | Yerel USB, Adreslenebilir RGB LED |
-| **Deneyap Kart G** | ESP32-C3 | RISC-V 32-bit | `deneyap:esp32:deneyapkartg` | Tek Çekirdek RISC-V, RGB LED |
-| **Deneyap Mini** | ESP32-S2 | Xtensa Single-Core | `deneyap:esp32:deneyapmini` | Kompakt Boyut, Yerel USB |
-| **Deneyap Mini v2** | ESP32-S2 | Xtensa Single-Core | `deneyap:esp32:deneyapminiv2` | Güncel Revizyon, Yerel USB |
-| **Deneyap Kart v2** | ESP32-S3 | Xtensa Dual-Core | `deneyap:esp32:deneyapkartv2` | IMU, Genişletilmiş Sensör Desteği |
+Bluetooth blokları klasik Bluetooth'lu kartlarda klasik, S3/C3 kartlarda BLE (Nordic UART) olarak çalışır; aynı blok her iki tür kartta da kullanılabilir.
 
 ---
 
-## 🛠️ Sistem Mimarisi
+## 🛠️ Kaynak Koddan Çalıştırma (geliştiriciler için)
+
+Gereken: **Node.js 20+** ve **Git**.
+
+```powershell
+git clone https://github.com/beratmentess/deneyap-blok-ide.git
+cd deneyap-blok-ide
+npm install
+npm run setup-toolchain   # arduino-cli, Deneyap ESP32 çekirdeği ve kütüphaneleri toolchain/ klasörüne kurar (tek sefer, internet gerekir)
+npm run dev               # geliştirme modunda başlatır
+npm run package           # release/win-unpacked/Deneyap Blok IDE.exe üretir
+```
+
+Blok testleri (`scripts/block-smoke-test`): her bloğu ve kategoriyi gerçek derleyiciyle derler.
+
+```powershell
+node scripts/block-smoke-test/generate.mjs        # her blok ve kategori için sketch üretir
+node scripts/block-smoke-test/compile.mjs          # Deneyap Kart için derler
+node scripts/block-smoke-test/compile-boards.mjs   # 8 kartın hepsinde kategori + EPNİ örneklerini derler
+```
+
+### Yeni sürüm yayınlama (otomatik güncelleme için)
+
+0. **Yalnızca ilk sefer:** `node scripts/imza-anahtari-olustur.mjs` çalıştırın. Güncellemeleri imzalayan gizli anahtarı proje klasörünün dışına (`%USERPROFILE%\.deneyap-blok-ide\guncelleme-imza-ozel.pem`) yazar, açık anahtarı da uygulamaya ekler. Gizli anahtarı mutlaka yedekleyin ve kimseyle paylaşmayın: kaybolursa dağıtılmış sürümler yeni güncellemeleri kabul etmez.
+1. `package.json` içindeki `version` değerini artırın (ör. `1.1.0` → `1.1.1`).
+2. `npm run package` ile uygulamayı paketleyin ve deneyin.
+3. `node scripts/make-update.mjs` çalıştırın. Derleyici paketi de değiştiyse `--toolchain` ekleyin.
+4. GitHub'da **Releases > Draft a new release** ile `v1.1.1` etiketli yeni bir sürüm açın ve `release/update/` klasöründeki **tüm dosyaları** (`guncelleme.json`, `app.asar`, `libraries.zip` …) Assets kısmına yükleyin. Yeni kullanıcılar için tek dosyalık kurulum `.exe`'sini de ekleyebilirsiniz.
+
+`make-update.mjs`, `guncelleme.json`'u imzalar ve `guncelleme.json.sig` dosyasını da üretir; onu da yükleyin. Uygulama imzası doğrulanmayan güncellemeyi indirmez. Kullanıcıların uygulaması bu dosyaları kendiliğinden bulur. Normal bir düzeltmede indirilen miktar yalnızca birkaç MB'tır.
+
+### Klasör yapısı
 
 ```
 deneyap-blok-ide/
 ├── src/
-│   ├── core/
-│   │   ├── boards/             # 7 kartın gerçek pin ve FQBN tanımları
-│   │   └── types/              # TypeScript veri modelleri
-│   ├── main/
-│   │   ├── electron/           # Ana süreç & ContextBridge güvenli IPC
-│   │   ├── compiler/           # Yerel arduino-cli çağrıcı ve toolchain yöneticisi
-│   │   ├── uploader/           # Derle-ve-Yükle (esptool) orkestrasyonu
-│   │   └── serial/             # Dahili seri port sürücüsü
+│   ├── core/            # Kart tanımları (pinler, özellikler), ortak tipler
+│   ├── main/            # Electron ana süreç: derleyici, yükleyici, seri port, otomatik güncelleme
 │   └── renderer/
-│       ├── blockly/
-│       │   ├── blocks/         # Özel Deneyap blok tanımları
-│       │   ├── generators/     # Blok -> Arduino C++ dönüştürücüleri
-│       │   └── toolbox/        # Türkçe kategori ve blok menüsü
-│       ├── components/         # Header, Kod Önizleme, Terminal, Seri Monitör
-│       └── assets/             # Deneyap Kart logoları
-├── scripts/
-│   └── setup-toolchain.ps1     # Yerel derleyici paketlerini indiren betik
-└── toolchain/                  # Gömülü derleyici (arduino-cli + core paketleri)
+│       ├── blockly/     # Bloklar, C++ kod üreticileri, kategori menüsü
+│       └── components/  # Üst bar, kod paneli, terminal, seri monitör
+├── libraries/           # Uygulamayla gelen ek kütüphaneler (DeneyapBluetooth)
+├── examples/epni/       # EPNİ kitap etkinliklerinin örnek kodları
+├── docs/                # EPNİ etkinlik kapsamı ve kart uyumluluğu
+├── scripts/             # Toolchain kurulumu, blok testleri, güncelleme paketi (make-update.mjs)
+└── toolchain/           # Gömülü derleyici (git'e dahil değil, setup-toolchain kurar)
 ```
 
 ---
 
-## ❓ Sıkça Sorulan Sorular (SSS)
+## ❓ Sık Sorulan Sorular
 
 <details>
-<summary><b>1. Karta kod yüklerken "Port bulunamadı" veya "Port açılamadı" hatası alıyorum, ne yapmalıyım?</b></summary>
-Deneyap Kart'ınız bilgisayara USB kablosuyla bağlıyken Aygıt Yöneticisi'nde COM bağlantı noktasının göründüğünden emin olun. Kablonuzun yalnızca şarj kablosu değil, veri (data) aktaran bir kablo olduğunu kontrol edin. CH340 veya CP210x USB-Seri sürücülerinin kurulu olduğundan emin olun.
+<summary><b>Yüklerken "port açılamadı" / "port meşgul" hatası alıyorum</b></summary>
+Uygulama yüklemeden önce kendi seri monitörünü kapatır. Arduino IDE, PuTTY gibi başka bir program aynı portu kullanıyorsa kapatın. Kartı çıkarıp tekrar takmak ve üst bardaki yenile düğmesine basmak da işe yarar.
 </details>
 
 <details>
-<summary><b>2. Yükleme sırasında "Seri port meşgul" hatası alıyorum?</b></summary>
-Uygulama yükleme başlatırken dahili Seri Monitör'ü otomatik olarak kapatır. Ancak arka planda başka bir seri port izleme programı (Arduino IDE seri portu, PuTTY vb.) açıksa portu serbest bırakmanız gerekir.
+<summary><b>Gerçekten internet olmadan çalışıyor mu?</b></summary>
+Evet. Uygulama hiçbir sunucuya bağlanmaz; derleme ve yükleme tamamen bilgisayarınızdaki dosyalarla yapılır. (Nesnelerin İnterneti blokları elbette kartın Wi-Fi'ye bağlanmasını gerektirir.)
 </details>
 
 <details>
-<summary><b>3. Gerçekten hiç internet olmadan çalışıyor mu?</b></summary>
-Evet! Uygulama açılışta hiçbir CDN'e veya uzak sunucuya bağlanmaz. Blok kütüphaneleri, C++ derleyicisi ve USB flaşlayıcı tamamen bilgisayarınızdaki yerel dosyalardan çalıştırılır.
+<summary><b>Seçtiğim kartta olmayan bir blok kullanırsam ne olur?</b></summary>
+Derlemeden önce terminalde uyarı çıkar (ör. Deneyap Mini'de Bluetooth yoktur, dahili mikrofon yalnızca ilk Deneyap Kart'ta vardır). Pin menüleri de yalnızca seçili kartın pinlerini gösterir.
 </details>
 
 ---
 
 ## 📄 Lisans
 
-Bu proje **MIT Lisansı** ile lisanslanmıştır. Eğitim ve ticari olmayan/olan tüm amaçlarla özgürce kullanılabilir, geliştirilebilir ve dağıtılabilir.
+Bu proje **MIT Lisansı** ile lisanslanmıştır. Deneyap adı T3 Vakfı'na aittir; bu proje resmi Deneyap Blok uygulaması değildir.

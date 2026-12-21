@@ -32,14 +32,22 @@ export class ArduinoCompiler {
     const configPath = this.toolchainManager.getConfigPath();
     const toolchainDir = this.toolchainManager.getToolchainDir();
 
-    // Create a local build directory inside toolchain/build
+    // Sabit isimli tek bir sketch klasörü kullanılır: her derlemede yeni "sketch_<zaman>"
+    // klasörü açmak toolchain/build altında sınırsız birikime yol açıyordu ve aynı
+    // build-path içinde farklı isimli birden çok .bin oluşturup upload'u belirsizleştiriyordu.
     const baseBuildDir = path.join(toolchainDir, 'build');
-    const sketchName = 'sketch_' + Date.now();
+    const sketchName = 'deneyap_sketch';
     const sketchDir = path.join(baseBuildDir, sketchName);
     const buildDir = options.buildPath || path.join(baseBuildDir, 'output');
 
-    fs.mkdirSync(sketchDir, { recursive: true });
-    fs.mkdirSync(buildDir, { recursive: true });
+    try {
+      fs.mkdirSync(sketchDir, { recursive: true });
+      fs.mkdirSync(buildDir, { recursive: true });
+    } catch (err: any) {
+      const errMsg = `Derleme klasörü oluşturulamadı (${baseBuildDir}): ${err.message}`;
+      if (onProgress) onProgress(`[HATA] ${errMsg}\n`);
+      return { success: false, output: errMsg, error: errMsg };
+    }
 
     const inoPath = path.join(sketchDir, `${sketchName}.ino`);
     fs.writeFileSync(inoPath, options.code, 'utf-8');
@@ -60,6 +68,10 @@ export class ArduinoCompiler {
       '--config-file',
       configPath
     ];
+    // IDE ile birlikte gelen kütüphaneler (örn. tüm kartlarda çalışan DeneyapBluetooth):
+    // geliştirmede <proje>/libraries, paketlenmiş uygulamada resources/libraries
+    const bundledLibs = path.join(toolchainDir, '..', 'libraries');
+    if (fs.existsSync(bundledLibs)) args.push('--libraries', bundledLibs);
 
     return new Promise((resolve) => {
       let fullOutput = '';
@@ -125,6 +137,7 @@ export class ArduinoCompiler {
           error: success ? undefined : fullOutput,
           binaryPath,
           buildPath: buildDir,
+          sketchPath: sketchDir,
           programSize,
           programMaxSize,
           dataSize,

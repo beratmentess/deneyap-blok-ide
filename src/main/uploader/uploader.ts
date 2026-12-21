@@ -61,11 +61,15 @@ export class ArduinoUploader {
       if (compResult.buildPath) {
         buildPath = compResult.buildPath;
       }
+      sketchDir = compResult.sketchPath;
       if (onProgress) onProgress(`\n[ADIM 2/2] Karta aktarılıyor...\n`);
     }
 
+    // Sketch yolu verilmezse arduino-cli çalışma klasörünü (toolchain) sketch sanıp
+    // hata verebilir; derlenen sketch klasörü ve build klasörü birlikte iletilir.
     const args = [
       'upload',
+      ...(sketchDir ? [sketchDir] : []),
       '-p',
       options.port,
       '--fqbn',

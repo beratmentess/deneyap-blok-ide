@@ -134,10 +134,10 @@ export const DENEYAP_TOOLBOX = {
       kind: 'category',
       name: '∿ Değişken',
       colour: '#2980b9',
-      custom: 'VARIABLE',
-      contents: [
-        { kind: 'block', type: 'deneyap_variable_address' }
-      ]
+      // Blockly, "custom" kategorilerdeki "contents" alanını yok sayar. Bu yüzden yerleşik
+      // değişken flyout'u + Deneyap'a özel bloklar BlocklyComponent içinde kayıtlı
+      // DENEYAP_VARIABLE callback'i ile birlikte oluşturulur.
+      custom: 'DENEYAP_VARIABLE'
     },
 
     // 7. ∫∫ Fonksiyon
@@ -145,10 +145,9 @@ export const DENEYAP_TOOLBOX = {
       kind: 'category',
       name: '∫∫ Fonksiyon',
       colour: '#d32f2f',
-      custom: 'PROCEDURE',
-      contents: [
-        { kind: 'block', type: 'deneyap_procedure_defreturn_typed' }
-      ]
+      // Yerleşik fonksiyon flyout'u + deneyap_procedure_defreturn_typed bloğu,
+      // DENEYAP_PROCEDURE callback'i ile birlikte gösterilir (bkz. BlocklyComponent).
+      custom: 'DENEYAP_PROCEDURE'
     },
 
     // 8. ⇅ Giriş/Çıkış
@@ -160,25 +159,13 @@ export const DENEYAP_TOOLBOX = {
         { kind: 'block', type: 'deneyap_digital_read' },
         { kind: 'block', type: 'deneyap_digital_write' },
         { kind: 'block', type: 'deneyap_analog_read' },
-        {
-          kind: 'block',
-          type: 'deneyap_analog_write',
-          inputs: {
-            VALUE: { shadow: { kind: 'block', type: 'math_number', fields: { NUM: 128 } } }
-          }
-        },
+        { kind: 'block', type: 'deneyap_analog_write' },
         { kind: 'block', type: 'deneyap_digital_read_pullup' },
         { kind: 'block', type: 'deneyap_attach_interrupt' },
         { kind: 'block', type: 'deneyap_detach_interrupt' },
         { kind: 'block', type: 'deneyap_pin_mode' },
-        { kind: 'block', type: 'deneyap_pwm_setup' },
-        {
-          kind: 'block',
-          type: 'deneyap_pwm_custom_write',
-          inputs: {
-            VAL: { shadow: { kind: 'block', type: 'math_number', fields: { NUM: 128 } } }
-          }
-        },
+        { kind: 'block', type: 'deneyap_pwm_pin_write' },
+        { kind: 'block', type: 'deneyap_pwm_pin_write_value', inputs: { PIN: { shadow: { kind: 'block', type: 'text', fields: { TEXT: 'D0' } } }, VAL: { shadow: { kind: 'block', type: 'math_number', fields: { NUM: 255 } } } } },
         { kind: 'block', type: 'deneyap_pin_toggle' }
       ]
     },
@@ -324,18 +311,13 @@ export const DENEYAP_TOOLBOX = {
       contents: [
         { kind: 'block', type: 'deneyap_serial_begin' },
         { kind: 'block', type: 'deneyap_serial_available' },
-        {
-          kind: 'block',
-          type: 'deneyap_serial_print_ext',
-          inputs: {
-            TEXT: { shadow: { kind: 'block', type: 'text', fields: { TEXT: 'Deneyap Kart' } } }
-          }
-        },
+        { kind: 'block', type: 'deneyap_serial_print_ext', inputs: { TEXT: { shadow: { kind: 'block', type: 'text', fields: { TEXT: 'veri' } } } } },
         { kind: 'block', type: 'deneyap_serial_read_type' },
         { kind: 'block', type: 'deneyap_serial_write_byte' },
         { kind: 'block', type: 'deneyap_i2c_init' },
         { kind: 'block', type: 'deneyap_i2c_begin_transmission' },
         { kind: 'block', type: 'deneyap_i2c_end_transmission' },
+        { kind: 'block', type: 'deneyap_i2c_stop' },
         { kind: 'block', type: 'deneyap_i2c_read' }
       ]
     },
@@ -353,6 +335,7 @@ export const DENEYAP_TOOLBOX = {
         { kind: 'block', type: 'deneyap_magnetic_read' },
         { kind: 'block', type: 'deneyap_tcs34725_init' },
         { kind: 'block', type: 'deneyap_tcs34725_read' },
+        { kind: 'block', type: 'deneyap_tcs34725_channel' },
         { kind: 'block', type: 'deneyap_tcs34725_is_color' }
       ]
     },
@@ -365,23 +348,14 @@ export const DENEYAP_TOOLBOX = {
       contents: [
         { kind: 'block', type: 'deneyap_rgb_builtin_blink' },
         { kind: 'block', type: 'deneyap_rgb_led_picker' },
-        { kind: 'block', type: 'deneyap_rgb_builtin_pwm' },
-        { kind: 'block', type: 'deneyap_rgb_neopixel' },
-        { kind: 'block', type: 'deneyap_rgb_def_id' },
-        { kind: 'block', type: 'deneyap_rgb_set_id' },
-        { kind: 'block', type: 'deneyap_rgb_pick_id' },
-        { kind: 'block', type: 'deneyap_rgb_simple_def' },
-        {
-          kind: 'block',
-          type: 'deneyap_rgb_show_values',
-          inputs: {
-            R: { shadow: { kind: 'block', type: 'math_number', fields: { NUM: 255 } } },
-            G: { shadow: { kind: 'block', type: 'math_number', fields: { NUM: 0 } } },
-            B: { shadow: { kind: 'block', type: 'math_number', fields: { NUM: 0 } } }
-          }
-        },
-        { kind: 'block', type: 'deneyap_rgb_color_field' },
-        { kind: 'block', type: 'deneyap_rgb_builtin_color' }
+        { kind: 'block', type: 'deneyap_rgb_show_values', inputs: { R: { shadow: { kind: 'block', type: 'math_number', fields: { NUM: 255 } } }, G: { shadow: { kind: 'block', type: 'math_number', fields: { NUM: 255 } } }, B: { shadow: { kind: 'block', type: 'math_number', fields: { NUM: 255 } } } } },
+        { kind: 'block', type: 'deneyap_rgb_addressable_values', inputs: { R: { shadow: { kind: 'block', type: 'math_number', fields: { NUM: 255 } } }, G: { shadow: { kind: 'block', type: 'math_number', fields: { NUM: 255 } } }, B: { shadow: { kind: 'block', type: 'math_number', fields: { NUM: 255 } } } } },
+        { kind: 'block', type: 'deneyap_rgb_tanimla' },
+        { kind: 'block', type: 'deneyap_rgb_yak', inputs: { R: { shadow: { kind: 'block', type: 'math_number', fields: { NUM: 255 } } }, G: { shadow: { kind: 'block', type: 'math_number', fields: { NUM: 255 } } }, B: { shadow: { kind: 'block', type: 'math_number', fields: { NUM: 255 } } } } },
+        { kind: 'block', type: 'deneyap_rgb_renk_sec' },
+        { kind: 'block', type: 'deneyap_rgb_tanimla2' },
+        { kind: 'block', type: 'deneyap_rgb_goster_values', inputs: { R: { shadow: { kind: 'block', type: 'math_number', fields: { NUM: 34 } } }, G: { shadow: { kind: 'block', type: 'math_number', fields: { NUM: 55 } } }, B: { shadow: { kind: 'block', type: 'math_number', fields: { NUM: 90 } } } } },
+        { kind: 'block', type: 'deneyap_rgb_goster_colour' }
       ]
     },
 
@@ -393,15 +367,9 @@ export const DENEYAP_TOOLBOX = {
       contents: [
         { kind: 'block', type: 'deneyap_bluetooth_begin' },
         { kind: 'block', type: 'deneyap_bluetooth_available' },
-        {
-          kind: 'block',
-          type: 'deneyap_bluetooth_print_ext',
-          inputs: {
-            TEXT: { shadow: { kind: 'block', type: 'text', fields: { TEXT: 'Merhaba BT' } } }
-          }
-        },
+        { kind: 'block', type: 'deneyap_bluetooth_write_byte' },
         { kind: 'block', type: 'deneyap_bluetooth_read_ext' },
-        { kind: 'block', type: 'deneyap_bluetooth_write_byte' }
+        { kind: 'block', type: 'deneyap_bluetooth_print_ext', inputs: { TEXT: { shadow: { kind: 'block', type: 'text', fields: { TEXT: 'veri' } } } } }
       ]
     },
 
@@ -473,6 +441,14 @@ export const DENEYAP_TOOLBOX = {
         { kind: 'block', type: 'deneyap_wifi_connect' },
         { kind: 'block', type: 'deneyap_wifi_status' },
         { kind: 'block', type: 'deneyap_wifi_ip' },
+        {
+          kind: 'block',
+          type: 'deneyap_http_get',
+          inputs: {
+            URL: { shadow: { kind: 'block', type: 'text', fields: { TEXT: 'http://api.thingspeak.com/update?api_key=ANAHTAR&field1=0' } } }
+          }
+        },
+        { kind: 'block', type: 'deneyap_http_response' },
         { kind: 'block', type: 'deneyap_mqtt_connect' },
         { kind: 'block', type: 'deneyap_mqtt_subscribe' },
         {
@@ -494,13 +470,11 @@ export const DENEYAP_TOOLBOX = {
       colour: '#5e35b1',
       contents: [
         { kind: 'block', type: 'deneyap_matrix_init' },
-        { kind: 'block', type: 'deneyap_matrix_pattern' },
-        { kind: 'block', type: 'deneyap_matrix_icon' },
-        { kind: 'block', type: 'deneyap_matrix_pixel' },
-        { kind: 'block', type: 'deneyap_matrix_row' },
-        { kind: 'block', type: 'deneyap_matrix_col' },
-        { kind: 'block', type: 'deneyap_matrix_clear' },
-        { kind: 'block', type: 'deneyap_matrix_brightness' }
+        { kind: 'block', type: 'deneyap_matrix_grid' },
+        { kind: 'block', type: 'deneyap_matrix_draw_var' },
+        { kind: 'block', type: 'deneyap_matrix_pixel_on', inputs: { ROW: { shadow: { kind: 'block', type: 'math_number', fields: { NUM: 0 } } }, COL: { shadow: { kind: 'block', type: 'math_number', fields: { NUM: 0 } } } } },
+        { kind: 'block', type: 'deneyap_matrix_row_select', inputs: { ROW: { shadow: { kind: 'block', type: 'math_number', fields: { NUM: 0 } } } } },
+        { kind: 'block', type: 'deneyap_matrix_col_select', inputs: { COL: { shadow: { kind: 'block', type: 'math_number', fields: { NUM: 0 } } } } }
       ]
     },
 
@@ -510,27 +484,11 @@ export const DENEYAP_TOOLBOX = {
       name: '☪ Deneyap OLED Ekran',
       colour: '#c62828',
       contents: [
-        { kind: 'block', type: 'deneyap_oled_init' },
-        {
-          kind: 'block',
-          type: 'deneyap_oled_print_text',
-          inputs: {
-            TEXT: { shadow: { kind: 'block', type: 'text', fields: { TEXT: 'DENEYAP' } } }
-          }
-        },
-        {
-          kind: 'block',
-          type: 'deneyap_oled_print_num',
-          inputs: {
-            VAL: { shadow: { kind: 'block', type: 'math_number', fields: { NUM: 123 } } }
-          }
-        },
-        { kind: 'block', type: 'deneyap_oled_clear' },
-        { kind: 'block', type: 'deneyap_oled_show' },
-        { kind: 'block', type: 'deneyap_oled_draw_line' },
-        { kind: 'block', type: 'deneyap_oled_draw_rect' },
-        { kind: 'block', type: 'deneyap_oled_draw_circle' },
-        { kind: 'block', type: 'deneyap_oled_scroll' }
+        { kind: 'block', type: 'deneyap_oled_ayarla' },
+        { kind: 'block', type: 'deneyap_oled_goster_metin', inputs: { ROW: { shadow: { kind: 'block', type: 'math_number', fields: { NUM: 0 } } }, COL: { shadow: { kind: 'block', type: 'math_number', fields: { NUM: 0 } } }, TEXT: { shadow: { kind: 'block', type: 'text', fields: { TEXT: 'Deneyap Turkiye' } } } } },
+        { kind: 'block', type: 'deneyap_oled_kayan' },
+        { kind: 'block', type: 'deneyap_oled_goster_veri', inputs: { ROW: { shadow: { kind: 'block', type: 'math_number', fields: { NUM: 0 } } }, COL: { shadow: { kind: 'block', type: 'math_number', fields: { NUM: 0 } } } } },
+        { kind: 'block', type: 'deneyap_oled_temizle' }
       ]
     },
 
@@ -663,3 +621,7 @@ export const DENEYAP_TOOLBOX = {
     }
   ]
 };
+
+/** Özel (dinamik) kategorilere eklenen Deneyap blokları */
+export const DENEYAP_VARIABLE_EXTRA_BLOCKS = ['deneyap_variable_address'];
+export const DENEYAP_PROCEDURE_EXTRA_BLOCKS = ['deneyap_procedure_defreturn_typed'];

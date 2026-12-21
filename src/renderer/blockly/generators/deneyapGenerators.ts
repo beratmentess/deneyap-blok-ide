@@ -1,4 +1,5 @@
-import { cppGenerator } from './cppGenerator';
+import * as Blockly from 'blockly/core';
+import { cppGenerator, toCppIdentifier, toCppStringLiteral } from './cppGenerator';
 
 export function registerDeneyapGenerators() {
   // ==========================================
@@ -90,7 +91,8 @@ export function registerDeneyapGenerators() {
     const unit = block.getFieldValue('UNIT');
     const branch = cppGenerator.statementToCode(block, 'DO');
     const timeFunc = unit === 'MICROS' ? 'micros()' : 'millis()';
-    const varName = `prev_time_${Math.floor(Math.random() * 100000)}`;
+    // Blok ID'sine bağlı deterministik değişken adı (her kod üretiminde aynı kalır)
+    const varName = `prev_time_${String(block.id).replace(/[^a-zA-Z0-9_]/g, '_')}`;
 
     cppGenerator.addDeclaration(varName, `unsigned long ${varName} = 0;`);
     return `if (${timeFunc} - ${varName} >= ${interval}) {\n  ${varName} = ${timeFunc};\n${branch}}\n`;
@@ -167,7 +169,8 @@ export function registerDeneyapGenerators() {
   (cppGenerator as any).forBlock['deneyap_variable_address'] = function (block: any) {
     const varField = block.getField('VAR');
     const varName = varField ? (varField.getText ? varField.getText() : varField.getValue()) : 'x';
-    const safeName = String(varName).replace(/[^a-zA-Z0-9_]/g, '_');
+    const safeName = toCppIdentifier(varName, 'x');
+    cppGenerator.declareVariable(safeName);
     return [`(&${safeName})`, cppGenerator.ORDER_UNARY_PREFIX];
   };
 
@@ -176,7 +179,7 @@ export function registerDeneyapGenerators() {
   // ==========================================
 
   (cppGenerator as any).forBlock['deneyap_procedure_defreturn_typed'] = function (block: any) {
-    const funcName = block.getFieldValue('NAME') || 'fonksiyonum';
+    const funcName = toCppIdentifier(block.getFieldValue('NAME') || 'fonksiyonum', 'fonksiyonum');
     const type = block.getFieldValue('TYPE') || 'int';
     const branch = cppGenerator.statementToCode(block, 'STACK');
     const retVal = cppGenerator.valueToCode(block, 'RETURN', cppGenerator.ORDER_NONE) || '0';
@@ -218,7 +221,8 @@ export function registerDeneyapGenerators() {
 
   (cppGenerator as any).forBlock['deneyap_digital_read_pullup'] = function (block: any) {
     const pin = block.getFieldValue('PIN');
-    cppGenerator.addSetup(`pinMode_${pin}`, `pinMode(${pin}, INPUT_PULLUP);`);
+    const mode = block.getFieldValue('PULLUP') === 'FALSE' ? 'INPUT' : 'INPUT_PULLUP';
+    cppGenerator.addSetup(`pinMode_${pin}`, `pinMode(${pin}, ${mode});`);
     return [`digitalRead(${pin})`, cppGenerator.ORDER_ATOMIC];
   };
 
@@ -250,7 +254,8 @@ export function registerDeneyapGenerators() {
     const freq = block.getFieldValue('FREQ') || 5000;
     const res = block.getFieldValue('RES') || 8;
     const ch = block.getFieldValue('CHANNEL') || 0;
-    cppGenerator.addSetup(`ledc_setup_${ch}`, `ledcSetup(${ch}, ${freq}, ${res});\n  ledcAttachPin(${pin}, ${ch});`);
+    // ESP32 Arduino çekirdeği 3.x: ledcSetup/ledcAttachPin kaldırıldı
+    cppGenerator.addSetup(`ledc_setup_${ch}`, `ledcAttachChannel(${pin}, ${freq}, ${res}, ${ch});`);
     return `// PWM ${pin} Kanal ${ch} frekans: ${freq}Hz\n`;
   };
 
@@ -260,8 +265,9 @@ export function registerDeneyapGenerators() {
     const res = block.getFieldValue('RES') || 8;
     const ch = block.getFieldValue('CHANNEL') || 0;
     const val = cppGenerator.valueToCode(block, 'VAL', cppGenerator.ORDER_NONE) || '128';
-    cppGenerator.addSetup(`ledc_setup_${ch}`, `ledcSetup(${ch}, ${freq}, ${res});\n  ledcAttachPin(${pin}, ${ch});`);
-    return `ledcWrite(${ch}, ${val});\n`;
+    cppGenerator.addSetup(`ledc_setup_${ch}`, `ledcAttachChannel(${pin}, ${freq}, ${res}, ${ch});`);
+    // ESP32 Arduino çekirdeği 3.x: ledcWrite pin numarası ile çağrılır
+    return `ledcWrite(${pin}, ${val});\n`;
   };
 
   (cppGenerator as any).forBlock['deneyap_pin_toggle'] = function (block: any) {
@@ -273,6 +279,14 @@ export function registerDeneyapGenerators() {
   // ==========================================
   // 9. Saat (RTC)
   // ==========================================
+  // EPNİ Ortaokul 7. Bölüm: RTC DS3231 saat modülü (I2C) kullanılır. Eski sürüm ESP32'nin
+  // dahili saatini kullanıyordu; modülden okuma yapmıyor ve her resetlemede zaman sıfırlanıyordu.
+  const ensureDs3231 = () => {
+    cppGenerator.addInclude('wire_h', '#include <Wire.h>');
+    cppGenerator.addInclude('rtclib_h', '#include <RTClib.h>');
+    cppGenerator.addDeclaration('rtc_ds3231', 'RTC_DS3231 rtc;\nDateTime rtcSimdi;');
+    cppGenerator.addSetup('rtc_ds3231_begin', 'rtc.begin();\n  rtcSimdi = rtc.now();');
+  };
 
   (cppGenerator as any).forBlock['deneyap_rtc_set_time'] = function (block: any) {
     const y = block.getFieldValue('YEAR');
@@ -281,51 +295,44 @@ export function registerDeneyapGenerators() {
     const h = block.getFieldValue('HOUR');
     const min = block.getFieldValue('MINUTE');
     const s = block.getFieldValue('SECOND');
-    cppGenerator.addInclude('sys_time_h', '#include <sys/time.h>');
-    return `struct tm t = {0}; t.tm_year = ${y} - 1900; t.tm_mon = ${m} - 1; t.tm_mday = ${d}; t.tm_hour = ${h}; t.tm_min = ${min}; t.tm_sec = ${s}; time_t timeSinceEpoch = mktime(&t); struct timeval epoch = {timeSinceEpoch, 0}; settimeofday(&epoch, NULL);\n`;
+    ensureDs3231();
+    return `rtc.adjust(DateTime(${y}, ${m}, ${d}, ${h}, ${min}, ${s}));\nrtcSimdi = rtc.now();\n`;
   };
 
   (cppGenerator as any).forBlock['deneyap_rtc_refresh'] = function () {
-    return `// RTC zamanı okundu\n`;
+    ensureDs3231();
+    return `rtcSimdi = rtc.now();\n`;
   };
 
   (cppGenerator as any).forBlock['deneyap_rtc_get_part'] = function (block: any) {
     const part = block.getFieldValue('PART');
-    cppGenerator.addInclude('time_h', '#include <time.h>');
-    const func = `int getRtcPart(int partType) {
-  time_t now; time(&now); struct tm* timeinfo = localtime(&now);
-  if (partType == 0) return timeinfo->tm_year + 1900;
-  if (partType == 1) return timeinfo->tm_mon + 1;
-  if (partType == 2) return timeinfo->tm_mday;
-  if (partType == 3) return timeinfo->tm_hour;
-  if (partType == 4) return timeinfo->tm_min;
-  if (partType == 5) return timeinfo->tm_sec;
-  return timeinfo->tm_wday;
-}`;
-    cppGenerator.addFunction('getRtcPart', func);
-    const map: Record<string, number> = { YEAR: 0, MONTH: 1, DAY: 2, HOUR: 3, MINUTE: 4, SECOND: 5, DOW: 6 };
-    return [`getRtcPart(${map[part] ?? 0})`, cppGenerator.ORDER_ATOMIC];
+    ensureDs3231();
+    const map: Record<string, string> = {
+      YEAR: 'year()', MONTH: 'month()', DAY: 'day()', HOUR: 'hour()',
+      MINUTE: 'minute()', SECOND: 'second()', DOW: 'dayOfTheWeek()'
+    };
+    return [`(int)rtc.now().${map[part] || 'second()'}`, cppGenerator.ORDER_ATOMIC];
   };
 
   (cppGenerator as any).forBlock['deneyap_rtc_get_date'] = function () {
-    cppGenerator.addInclude('time_h', '#include <time.h>');
-    const func = `String getRtcDateStr() {
-  time_t now; time(&now); struct tm* t = localtime(&now);
-  char buf[32]; sprintf(buf, "%02d/%02d/%04d", t->tm_mday, t->tm_mon + 1, t->tm_year + 1900);
+    ensureDs3231();
+    cppGenerator.addFunction('getRtcDateStr', `String getRtcDateStr() {
+  DateTime t = rtc.now();
+  char buf[16];
+  snprintf(buf, sizeof(buf), "%02d/%02d/%04d", t.day(), t.month(), t.year());
   return String(buf);
-}`;
-    cppGenerator.addFunction('getRtcDateStr', func);
+}`);
     return ['getRtcDateStr()', cppGenerator.ORDER_ATOMIC];
   };
 
   (cppGenerator as any).forBlock['deneyap_rtc_get_time'] = function () {
-    cppGenerator.addInclude('time_h', '#include <time.h>');
-    const func = `String getRtcTimeStr() {
-  time_t now; time(&now); struct tm* t = localtime(&now);
-  char buf[32]; sprintf(buf, "%02d:%02d:%02d", t->tm_hour, t->tm_min, t->tm_sec);
+    ensureDs3231();
+    cppGenerator.addFunction('getRtcTimeStr', `String getRtcTimeStr() {
+  DateTime t = rtc.now();
+  char buf[16];
+  snprintf(buf, sizeof(buf), "%02d:%02d:%02d", t.hour(), t.minute(), t.second());
   return String(buf);
-}`;
-    cppGenerator.addFunction('getRtcTimeStr', func);
+}`);
     return ['getRtcTimeStr()', cppGenerator.ORDER_ATOMIC];
   };
 
@@ -341,8 +348,17 @@ export function registerDeneyapGenerators() {
     return '';
   };
 
+  // Dizi oluştur bloğu olmadan kullanılan dizi için varsayılan tanım (int ad[10])
+  const ensureArray = (block: any, name: string) => {
+    const defined = block.workspace
+      ?.getAllBlocks(false)
+      .some((b: any) => b.type === 'deneyap_array_define' && b.isEnabled() && (b.getFieldValue('NAME') || 'dizi1') === name);
+    if (!defined) cppGenerator.addDeclaration(`arr_${name}`, `int ${name}[10];`);
+  };
+
   (cppGenerator as any).forBlock['deneyap_array_set'] = function (block: any) {
     const name = block.getFieldValue('NAME') || 'dizi1';
+    ensureArray(block, name);
     const idx = cppGenerator.valueToCode(block, 'INDEX', cppGenerator.ORDER_NONE) || '0';
     const val = cppGenerator.valueToCode(block, 'VAL', cppGenerator.ORDER_ASSIGNMENT) || '0';
     return `${name}[${idx}] = ${val};\n`;
@@ -350,12 +366,14 @@ export function registerDeneyapGenerators() {
 
   (cppGenerator as any).forBlock['deneyap_array_get'] = function (block: any) {
     const name = block.getFieldValue('NAME') || 'dizi1';
+    ensureArray(block, name);
     const idx = cppGenerator.valueToCode(block, 'INDEX', cppGenerator.ORDER_NONE) || '0';
     return [`${name}[${idx}]`, cppGenerator.ORDER_ATOMIC];
   };
 
   (cppGenerator as any).forBlock['deneyap_array_size'] = function (block: any) {
     const name = block.getFieldValue('NAME') || 'dizi1';
+    ensureArray(block, name);
     return [`(sizeof(${name}) / sizeof(${name}[0]))`, cppGenerator.ORDER_MULTIPLICATIVE];
   };
 
@@ -611,6 +629,10 @@ export function registerDeneyapGenerators() {
     const sda = block.getFieldValue('SDA');
     const scl = block.getFieldValue('SCL');
     cppGenerator.addInclude('wire_h', '#include <Wire.h>');
+    if (!sda || !scl) {
+      cppGenerator.addSetup('wire_begin', 'Wire.begin();');
+      return '';
+    }
     cppGenerator.addSetup('wire_begin', `Wire.begin(${sda}, ${scl});`);
     return `// I2C başlatıldı (SDA: ${sda}, SCL: ${scl})\n`;
   };
@@ -635,11 +657,14 @@ export function registerDeneyapGenerators() {
   // 16. ⇊ Algılayıcılar
   // ==========================================
 
+  // Deneyap Kart üzerindeki dahili 6 eksen IMU (LSM6DSM, I2C 0x6A)
   (cppGenerator as any).forBlock['deneyap_imu_read'] = function (block: any) {
-    const sensor = block.getFieldValue('SENSOR');
-    const axis = block.getFieldValue('AXIS');
-    cppGenerator.addInclude('deneyap_imu', '#include <deneyap.h>');
-    return [`readIMU_${sensor}_${axis}()`, cppGenerator.ORDER_ATOMIC];
+    const sensor = block.getFieldValue('SENSOR') === 'GYRO' ? 'Gyro' : 'Accel';
+    const axis = block.getFieldValue('AXIS') || 'X';
+    cppGenerator.addInclude('deneyap_imu6_h', '#include <Deneyap_6EksenAtaletselOlcumBirimi.h>');
+    cppGenerator.addDeclaration('dahili_imu', 'LSM6DSM DahiliIMU;');
+    cppGenerator.addSetup('dahili_imu_begin', 'DahiliIMU.begin(0x6A);');
+    return [`DahiliIMU.readFloat${sensor}${axis}()`, cppGenerator.ORDER_ATOMIC];
   };
 
   (cppGenerator as any).forBlock['deneyap_ultrasonic_read'] = function (block: any) {
@@ -673,27 +698,86 @@ export function registerDeneyapGenerators() {
 
   (cppGenerator as any).forBlock['deneyap_mic_read'] = function (block: any) {
     const pin = block.getFieldValue('PIN');
+    if (!pin) {
+      ensureMic();
+      return ['readMicLevel()', cppGenerator.ORDER_ATOMIC];
+    }
     return [`analogRead(${pin})`, cppGenerator.ORDER_ATOMIC];
   };
 
-  (cppGenerator as any).forBlock['deneyap_magnetic_read'] = function (block: any) {
-    const axis = block.getFieldValue('AXIS');
-    return [`readMagneticField_${axis}()`, cppGenerator.ORDER_ATOMIC];
+  // Manyetik alan: Deneyap 9-Eksen Ataletsel Ölçüm Birimi manyetometresi (I2C 0x60)
+  const ensureMagnetometer = () => {
+    cppGenerator.addInclude('deneyap_mag_h', '#include <Deneyap_9EksenAtaletselOlcumBirimi.h>');
+    cppGenerator.addDeclaration('deneyap_mag', 'MAGNETOMETER Manyetometre;');
+    cppGenerator.addSetup('deneyap_mag_begin', 'Manyetometre.begin(0x60);');
+    cppGenerator.addFunction('readMagnetic', `float readMagnetic(char axis) {
+  Manyetometre.RegRead();
+  int x = Manyetometre.readMagnetometerX();
+  int y = Manyetometre.readMagnetometerY();
+  int z = Manyetometre.readMagnetometerZ();
+  if (axis == 'X') return x;
+  if (axis == 'Y') return y;
+  if (axis == 'Z') return z;
+  float heading = atan2((float)y, (float)x) * 180.0 / PI;
+  if (heading < 0) heading += 360.0;
+  return heading;
+}`);
   };
 
-  (cppGenerator as any).forBlock['deneyap_tcs34725_init'] = function () {
+  (cppGenerator as any).forBlock['deneyap_magnetic_read'] = function (block: any) {
+    const axis = block.getFieldValue('AXIS') || 'X';
+    ensureMagnetometer();
+    return [`readMagnetic('${axis === 'ANGLE' ? 'A' : axis}')`, cppGenerator.ORDER_ATOMIC];
+  };
+
+  // TCS34725 renk sensörü (EPNİ Ortaokul 9. Bölüm - Bonibon ayırıcı)
+  const ensureTcs = (gain = '4') => {
     cppGenerator.addInclude('wire_h', '#include <Wire.h>');
-    return `// TCS34725 Renk Sensörü başlatıldı\n`;
+    cppGenerator.addInclude('tcs34725_h', '#include <Adafruit_TCS34725.h>');
+    cppGenerator.addDeclaration(
+      'tcs34725_obj',
+      `Adafruit_TCS34725 renkSensoru = Adafruit_TCS34725(TCS34725_INTEGRATIONTIME_50MS, TCS34725_GAIN_${gain}X);\nuint16_t tcsR = 0, tcsG = 0, tcsB = 0, tcsC = 0;`
+    );
+    cppGenerator.addSetup('tcs34725_begin', 'renkSensoru.begin();');
+    cppGenerator.addFunction('readTcsChannel', `uint16_t readTcsChannel(char ch) {
+  uint16_t r, g, b, c;
+  renkSensoru.getRawData(&r, &g, &b, &c);
+  if (ch == 'R') return r;
+  if (ch == 'G') return g;
+  if (ch == 'B') return b;
+  return c;
+}`);
+    cppGenerator.addFunction('getTcsColorName', `String getTcsColorName() {
+  float r, g, b;
+  uint16_t rr, gg, bb, c;
+  renkSensoru.getRawData(&rr, &gg, &bb, &c);
+  renkSensoru.getRGB(&r, &g, &b);
+  if (c < 60) return "BLACK";
+  if (r > 200 && g > 200 && b > 200) return "WHITE";
+  if (r > 140 && g > 110 && b < 80) return "YELLOW";
+  if (r >= g && r >= b) return "RED";
+  if (g >= r && g >= b) return "GREEN";
+  return "BLUE";
+}`);
+  };
+
+  (cppGenerator as any).forBlock['deneyap_tcs34725_init'] = function (block: any) {
+    const gain = block.getFieldValue('GAIN');
+    ensureTcs(['1', '4', '16', '60'].includes(gain) ? gain : '4');
+    return `// TCS34725 renk sensörü başlatıldı\n`;
   };
 
   (cppGenerator as any).forBlock['deneyap_tcs34725_read'] = function (block: any) {
     const ch = block.getFieldValue('CHANNEL');
-    return [`readTCS34725_${ch}()`, cppGenerator.ORDER_ATOMIC];
+    ensureTcs();
+    if (!ch) return 'renkSensoru.getRawData(&tcsR, &tcsG, &tcsB, &tcsC);\n';
+    return [`readTcsChannel('${ch}')`, cppGenerator.ORDER_ATOMIC];
   };
 
   (cppGenerator as any).forBlock['deneyap_tcs34725_is_color'] = function (block: any) {
     const color = block.getFieldValue('COLOR');
-    return [`(getTCS34725Color() == "${color}")`, cppGenerator.ORDER_EQUALITY];
+    ensureTcs();
+    return [`(getTcsColorName() == "${color}")`, cppGenerator.ORDER_EQUALITY];
   };
 
   // ==========================================
@@ -726,75 +810,151 @@ export function registerDeneyapGenerators() {
     return `analogWrite(${rPin}, ${rVal});\nanalogWrite(${gPin}, ${gVal});\nanalogWrite(${bPin}, ${bVal});\n`;
   };
 
+  // Kartın dahili RGB LED'i: Deneyap Kart / Mini'de ayrı LEDR-LEDG-LEDB pinleri (ortak anot, ters mantık),
+  // Kart 1A, 1A v2, Kart v2, Kart G ve Mini v2'de adreslenebilir tek LED (RGBLED, rgbLedWrite).
+  const ensureBuiltinRgb = () => {
+    cppGenerator.addFunction(
+      'dahiliRgbYaz',
+      `void dahiliRgbYaz(int r, int g, int b) {
+  r = constrain(r, 0, 255); g = constrain(g, 0, 255); b = constrain(b, 0, 255);
+#if defined(LEDR) && defined(LEDG) && defined(LEDB)
+  analogWrite(LEDR, 255 - r);
+  analogWrite(LEDG, 255 - g);
+  analogWrite(LEDB, 255 - b);
+#elif defined(RGBLED)
+  rgbLedWrite(RGBLED, r, g, b);
+#else
+#error "Bu kartta dahili RGB LED yok"
+#endif
+}`
+    );
+  };
+
+  const RGB_NAMES: Record<string, [number, number, number]> = {
+    kirmizi: [255, 0, 0], red: [255, 0, 0],
+    yesil: [0, 255, 0], green: [0, 255, 0],
+    mavi: [0, 0, 255], blue: [0, 0, 255],
+    sari: [255, 255, 0], yellow: [255, 255, 0],
+    turkuaz: [0, 255, 255], cyan: [0, 255, 255],
+    mor: [255, 0, 255], magenta: [255, 0, 255], pembe: [255, 0, 255],
+    turuncu: [255, 100, 0], orange: [255, 100, 0],
+    beyaz: [255, 255, 255], white: [255, 255, 255],
+    siyah: [0, 0, 0], black: [0, 0, 0], kapali: [0, 0, 0], off: [0, 0, 0]
+  };
+
+  // "#ff8800", "#f80", "255,128,0" veya renk adı ("kırmızı", "mavi"...) -> [r, g, b]; bilinmeyen -> beyaz
+  const parseColorText = (text: string): [number, number, number] => {
+    const t = String(text || '').trim();
+    let m = t.match(/^#?([0-9a-fA-F]{6})$/);
+    if (m) return [0, 2, 4].map((i) => parseInt(m![1].substring(i, i + 2), 16)) as [number, number, number];
+    m = t.match(/^#?([0-9a-fA-F]{3})$/);
+    if (m) return [0, 1, 2].map((i) => parseInt(m![1][i] + m![1][i], 16)) as [number, number, number];
+    m = t.match(/^(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})$/);
+    if (m) return [1, 2, 3].map((i) => Math.min(255, parseInt(m![i], 10))) as [number, number, number];
+    const key = toCppIdentifier(t.toLowerCase(), '').replace(/_/g, '');
+    return RGB_NAMES[key] || [255, 255, 255];
+  };
+
   (cppGenerator as any).forBlock['deneyap_rgb_builtin_pwm'] = function (block: any) {
-    const r = block.getFieldValue('R') || 255;
-    const g = block.getFieldValue('G') || 0;
-    const b = block.getFieldValue('B') || 0;
-    cppGenerator.addSetup('rgb_init', 'pinMode(LEDR, OUTPUT);\n  pinMode(LEDG, OUTPUT);\n  pinMode(LEDB, OUTPUT);');
-    return `analogWrite(LEDR, 255 - ${r});\nanalogWrite(LEDG, 255 - ${g});\nanalogWrite(LEDB, 255 - ${b});\n`;
+    const r = Number(block.getFieldValue('R')) || 0;
+    const g = Number(block.getFieldValue('G')) || 0;
+    const b = Number(block.getFieldValue('B')) || 0;
+    ensureBuiltinRgb();
+    return `dahiliRgbYaz(${r}, ${g}, ${b});\n`;
   };
 
   (cppGenerator as any).forBlock['deneyap_rgb_neopixel'] = function (block: any) {
-    const count = block.getFieldValue('COUNT') || 1;
-    const hex = block.getFieldValue('COLOR') || '#00ff00';
-    return `// Adreslenebilir RGB LED: ${count} adet, Renk: ${hex}\n`;
+    const [r, g, b] = parseColorText(block.getFieldValue('COLOR'));
+    ensureBuiltinRgb();
+    return `dahiliRgbYaz(${r}, ${g}, ${b});\n`;
+  };
+
+  // Harici 3 pinli RGB LED'ler: ID ile tanımlanır
+  const ensureRgbPinWriter = () => {
+    cppGenerator.addFunction(
+      'rgbPinYaz',
+      `void rgbPinYaz(const int pinler[3], bool ortakAnot, int r, int g, int b) {
+  int d[3] = {constrain(r, 0, 255), constrain(g, 0, 255), constrain(b, 0, 255)};
+  for (int i = 0; i < 3; i++) analogWrite(pinler[i], ortakAnot ? 255 - d[i] : d[i]);
+}`
+    );
+  };
+
+  const declareRgbId = (id: string, r: string, g: string, b: string, anode: boolean) => {
+    const name = toCppIdentifier(id, 'rgb1');
+    cppGenerator.addDeclaration(
+      `rgb_id_${name}`,
+      `const int rgb_${name}_pinler[3] = {${r}, ${g}, ${b}};\nconst bool rgb_${name}_anot = ${anode ? 'true' : 'false'};`
+    );
+    cppGenerator.addSetup(`rgb_id_${name}`, `for (int i = 0; i < 3; i++) pinMode(rgb_${name}_pinler[i], OUTPUT);`);
+    return name;
+  };
+
+  // Tanımla bloğu olmadan kullanılan ID için varsayılan pinler (D0, D1, D4 / ortak katot)
+  const ensureRgbId = (block: any, id: string) => {
+    const def = block.workspace
+      ?.getAllBlocks(false)
+      .find((b: any) => b.type === 'deneyap_rgb_def_id' && b.isEnabled() && (b.getFieldValue('ID') || 'rgb1') === id);
+    if (def) {
+      return declareRgbId(id, def.getFieldValue('R'), def.getFieldValue('G'), def.getFieldValue('B'), def.getFieldValue('TYPE') === 'ANODE');
+    }
+    return declareRgbId(id, 'D0', 'D1', 'D4', false);
   };
 
   (cppGenerator as any).forBlock['deneyap_rgb_def_id'] = function (block: any) {
     const id = block.getFieldValue('ID') || 'rgb1';
-    const r = block.getFieldValue('R');
-    const g = block.getFieldValue('G');
-    const b = block.getFieldValue('B');
-    cppGenerator.addSetup(`rgb_id_${id}`, `pinMode(${r}, OUTPUT);\n  pinMode(${g}, OUTPUT);\n  pinMode(${b}, OUTPUT);`);
-    return `// RGB LED ${id} tanımlandı\n`;
+    declareRgbId(id, block.getFieldValue('R'), block.getFieldValue('G'), block.getFieldValue('B'), block.getFieldValue('TYPE') === 'ANODE');
+    return '';
   };
 
   (cppGenerator as any).forBlock['deneyap_rgb_set_id'] = function (block: any) {
     const id = block.getFieldValue('ID') || 'rgb1';
-    const r = block.getFieldValue('R');
-    const g = block.getFieldValue('G');
-    const b = block.getFieldValue('B');
-    return `// RGB ${id} renk: (${r}, ${g}, ${b})\n`;
+    const name = ensureRgbId(block, id);
+    ensureRgbPinWriter();
+    const r = Number(block.getFieldValue('R')) || 0;
+    const g = Number(block.getFieldValue('G')) || 0;
+    const b = Number(block.getFieldValue('B')) || 0;
+    return `rgbPinYaz(rgb_${name}_pinler, rgb_${name}_anot, ${r}, ${g}, ${b});\n`;
   };
 
   (cppGenerator as any).forBlock['deneyap_rgb_pick_id'] = function (block: any) {
     const id = block.getFieldValue('ID') || 'rgb1';
-    const color = block.getFieldValue('COLOR');
-    return `// RGB ${id} renk seçimi: ${color}\n`;
+    const name = ensureRgbId(block, id);
+    ensureRgbPinWriter();
+    const [r, g, b] = parseColorText(block.getFieldValue('COLOR'));
+    return `rgbPinYaz(rgb_${name}_pinler, rgb_${name}_anot, ${r}, ${g}, ${b});\n`;
   };
 
+  // Tek pinli adreslenebilir (WS2812) RGB LED
   (cppGenerator as any).forBlock['deneyap_rgb_simple_def'] = function (block: any) {
     const pin = block.getFieldValue('PIN');
-    const color = block.getFieldValue('COLOR');
-    return `// RGB Basit Pin: ${pin} Renk: ${color}\n`;
+    const [r, g, b] = parseColorText(block.getFieldValue('COLOR'));
+    return `rgbLedWrite(${pin}, ${r}, ${g}, ${b});\n`;
   };
 
   (cppGenerator as any).forBlock['deneyap_rgb_show_values'] = function (block: any) {
     const r = cppGenerator.valueToCode(block, 'R', cppGenerator.ORDER_NONE) || '0';
     const g = cppGenerator.valueToCode(block, 'G', cppGenerator.ORDER_NONE) || '0';
     const b = cppGenerator.valueToCode(block, 'B', cppGenerator.ORDER_NONE) || '0';
-    cppGenerator.addSetup('rgb_init', 'pinMode(LEDR, OUTPUT);\n  pinMode(LEDG, OUTPUT);\n  pinMode(LEDB, OUTPUT);');
-    return `analogWrite(LEDR, 255 - (${r}));\nanalogWrite(LEDG, 255 - (${g}));\nanalogWrite(LEDB, 255 - (${b}));\n`;
+    ensureBuiltinRgb();
+    return `dahiliRgbYaz(${r}, ${g}, ${b});\n`;
   };
 
   (cppGenerator as any).forBlock['deneyap_rgb_color_field'] = function (block: any) {
     const color = block.getFieldValue('COLOR');
-    return [`"${color}"`, cppGenerator.ORDER_ATOMIC];
+    return [toCppStringLiteral(String(color)), cppGenerator.ORDER_ATOMIC];
   };
 
   (cppGenerator as any).forBlock['deneyap_rgb_builtin_set'] = (cppGenerator as any).forBlock['deneyap_rgb_show_values'];
   (cppGenerator as any).forBlock['deneyap_rgb_builtin_color'] = function (block: any) {
     const color = block.getFieldValue('COLOR');
-    cppGenerator.addSetup('rgb_init', 'pinMode(LEDR, OUTPUT);\n  pinMode(LEDG, OUTPUT);\n  pinMode(LEDB, OUTPUT);');
-    let r = 255, g = 255, b = 255;
-    if (color === 'RED') { r = 0; g = 255; b = 255; }
-    else if (color === 'GREEN') { r = 255; g = 0; b = 255; }
-    else if (color === 'BLUE') { r = 255; g = 255; b = 0; }
-    else if (color === 'YELLOW') { r = 0; g = 0; b = 255; }
-    else if (color === 'CYAN') { r = 255; g = 0; b = 0; }
-    else if (color === 'MAGENTA') { r = 0; g = 255; b = 0; }
-    else if (color === 'WHITE') { r = 0; g = 0; b = 0; }
-    return `analogWrite(LEDR, ${r});\nanalogWrite(LEDG, ${g});\nanalogWrite(LEDB, ${b});\n`;
+    const map: Record<string, [number, number, number]> = {
+      RED: [255, 0, 0], GREEN: [0, 255, 0], BLUE: [0, 0, 255], YELLOW: [255, 255, 0],
+      CYAN: [0, 255, 255], MAGENTA: [255, 0, 255], WHITE: [255, 255, 255], OFF: [0, 0, 0]
+    };
+    const [r, g, b] = map[color] || [0, 0, 0];
+    ensureBuiltinRgb();
+    return `dahiliRgbYaz(${r}, ${g}, ${b});\n`;
   };
 
   // ==========================================
@@ -803,23 +963,23 @@ export function registerDeneyapGenerators() {
 
   (cppGenerator as any).forBlock['deneyap_bluetooth_begin'] = function (block: any) {
     const name = block.getFieldValue('NAME') || 'Deneyap_BT';
-    cppGenerator.addInclude('bluetooth_serial', '#include "BluetoothSerial.h"');
-    cppGenerator.addDeclaration('bt_serial_obj', 'BluetoothSerial SerialBT;');
-    cppGenerator.addSetup('bt_begin', `SerialBT.begin("${name}");`);
+    cppGenerator.addInclude('bluetooth_serial', '#include <DeneyapBluetooth.h>');
+    cppGenerator.addDeclaration('bt_serial_obj', 'DeneyapBluetooth SerialBT;');
+    cppGenerator.addSetup('bt_begin', `SerialBT.begin(${toCppStringLiteral(name)});`);
     return `// Bluetooth başlatıldı: "${name}"\n`;
   };
 
   (cppGenerator as any).forBlock['deneyap_bluetooth_available'] = function () {
-    cppGenerator.addInclude('bluetooth_serial', '#include "BluetoothSerial.h"');
-    cppGenerator.addDeclaration('bt_serial_obj', 'BluetoothSerial SerialBT;');
+    cppGenerator.addInclude('bluetooth_serial', '#include <DeneyapBluetooth.h>');
+    cppGenerator.addDeclaration('bt_serial_obj', 'DeneyapBluetooth SerialBT;');
     return ['(SerialBT.available() > 0)', cppGenerator.ORDER_RELATIONAL];
   };
 
   (cppGenerator as any).forBlock['deneyap_bluetooth_print_ext'] = function (block: any) {
     const text = cppGenerator.valueToCode(block, 'TEXT', cppGenerator.ORDER_NONE) || '""';
     const nl = block.getFieldValue('NEWLINE') === 'TRUE';
-    cppGenerator.addInclude('bluetooth_serial', '#include "BluetoothSerial.h"');
-    cppGenerator.addDeclaration('bt_serial_obj', 'BluetoothSerial SerialBT;');
+    cppGenerator.addInclude('bluetooth_serial', '#include <DeneyapBluetooth.h>');
+    cppGenerator.addDeclaration('bt_serial_obj', 'DeneyapBluetooth SerialBT;');
     return nl ? `SerialBT.println(${text});\n` : `SerialBT.print(${text});\n`;
   };
 
@@ -827,8 +987,8 @@ export function registerDeneyapGenerators() {
 
   (cppGenerator as any).forBlock['deneyap_bluetooth_read_ext'] = function (block: any) {
     const type = block.getFieldValue('TYPE');
-    cppGenerator.addInclude('bluetooth_serial', '#include "BluetoothSerial.h"');
-    cppGenerator.addDeclaration('bt_serial_obj', 'BluetoothSerial SerialBT;');
+    cppGenerator.addInclude('bluetooth_serial', '#include <DeneyapBluetooth.h>');
+    cppGenerator.addDeclaration('bt_serial_obj', 'DeneyapBluetooth SerialBT;');
     return [type === 'BYTE' ? 'SerialBT.read()' : 'SerialBT.readString()', cppGenerator.ORDER_ATOMIC];
   };
 
@@ -836,36 +996,53 @@ export function registerDeneyapGenerators() {
 
   (cppGenerator as any).forBlock['deneyap_bluetooth_write_byte'] = function (block: any) {
     const byteVal = cppGenerator.valueToCode(block, 'BYTE', cppGenerator.ORDER_NONE) || '0';
-    return `SerialBT.write(${byteVal});\n`;
+    cppGenerator.addInclude('bluetooth_serial', '#include <DeneyapBluetooth.h>');
+    cppGenerator.addDeclaration('bt_serial_obj', 'DeneyapBluetooth SerialBT;');
+    return `SerialBT.write((uint8_t)(${byteVal}));\n`;
   };
 
   // ==========================================
   // 19. Kızılötesi
   // ==========================================
 
+  // Alıcı: kod geldiğinde decode + resume yapılır, son kod saklanır
+  const ensureIrRecv = (pin: string) => {
+    cppGenerator.addInclude('ir_recv_h', '#include <IRrecv.h>\n#include <IRutils.h>');
+    cppGenerator.addDeclaration(
+      `irrecv_${pin}`,
+      `IRrecv irrecv_${pin}(${pin});\ndecode_results ir_results_${pin};\nuint64_t irSonKod_${pin} = 0;\nbool irKodGeldi_${pin}() {\n  if (irrecv_${pin}.decode(&ir_results_${pin})) {\n    irSonKod_${pin} = ir_results_${pin}.value;\n    irrecv_${pin}.resume();\n    return true;\n  }\n  return false;\n}`
+    );
+    cppGenerator.addSetup(`ir_begin_${pin}`, `irrecv_${pin}.enableIRIn();`);
+  };
+
   (cppGenerator as any).forBlock['deneyap_ir_recv_init'] = function (block: any) {
     const pin = block.getFieldValue('PIN');
-    cppGenerator.addInclude('ir_recv_h', '#include <IRrecv.h>');
-    cppGenerator.addDeclaration(`irrecv_${pin}`, `IRrecv irrecv_${pin}(${pin});\ndecode_results ir_results_${pin};`);
-    cppGenerator.addSetup(`ir_begin_${pin}`, `irrecv_${pin}.enableIRIn();`);
+    ensureIrRecv(pin);
     return `// IR Alıcı ${pin} başlatıldı\n`;
   };
 
   (cppGenerator as any).forBlock['deneyap_ir_available'] = function (block: any) {
     const pin = block.getFieldValue('PIN');
-    return [`(irrecv_${pin}.decode(&ir_results_${pin}))`, cppGenerator.ORDER_ATOMIC];
+    ensureIrRecv(pin);
+    return [`irKodGeldi_${pin}()`, cppGenerator.ORDER_ATOMIC];
   };
 
   (cppGenerator as any).forBlock['deneyap_ir_read_code'] = function (block: any) {
     const pin = block.getFieldValue('PIN');
-    return [`String(ir_results_${pin}.value, HEX)`, cppGenerator.ORDER_ATOMIC];
+    ensureIrRecv(pin);
+    return [`uint64ToString(irSonKod_${pin}, 16)`, cppGenerator.ORDER_ATOMIC];
   };
 
   (cppGenerator as any).forBlock['deneyap_ir_send'] = function (block: any) {
     const pin = block.getFieldValue('PIN');
     const proto = block.getFieldValue('PROTO');
-    const code = block.getFieldValue('CODE');
-    return `// IR Gönder: ${proto} Kod: ${code} Pin: ${pin}\n`;
+    const raw = String(block.getFieldValue('CODE') || '0').trim();
+    const code = /^(0x[0-9a-fA-F]+|[0-9]+)$/.test(raw) ? raw : '0';
+    cppGenerator.addInclude('ir_send_h', '#include <IRsend.h>');
+    cppGenerator.addDeclaration(`irsend_${pin}`, `IRsend irsend_${pin}(${pin});`);
+    cppGenerator.addSetup(`irsend_begin_${pin}`, `irsend_${pin}.begin();`);
+    const fn = proto === 'SONY' ? 'sendSony' : proto === 'RC5' ? 'sendRC5' : 'sendNEC';
+    return `irsend_${pin}.${fn}(${code}ULL);\n`;
   };
 
   // ==========================================
@@ -883,29 +1060,41 @@ export function registerDeneyapGenerators() {
     return `// RFID Okuyucu (${sda}, ${rst}) başlatıldı\n`;
   };
 
+  // Kart okunduğunda UID bir kez okunup saklanır; "UID oku" ve "UID eşit mi" blokları bu değeri kullanır
+  // (eski sürümde her UID bloğu kartı yeniden okuyup PICC_HaltA ile durduruyordu, ikinci okuma boş dönüyordu).
+  const ensureRfidHelpers = () => {
+    cppGenerator.addFunction(
+      'rfid_helpers',
+      `String rfidSonUID = "";
+bool rfidKartVarMi() {
+  if (!rfid.PICC_IsNewCardPresent() || !rfid.PICC_ReadCardSerial()) return false;
+  rfidSonUID = "";
+  for (byte i = 0; i < rfid.uid.size; i++) {
+    if (rfid.uid.uidByte[i] < 0x10) rfidSonUID += "0";
+    rfidSonUID += String(rfid.uid.uidByte[i], HEX);
+  }
+  rfidSonUID.toUpperCase();
+  rfid.PICC_HaltA();
+  rfid.PCD_StopCrypto1();
+  return true;
+}`
+    );
+  };
+
   (cppGenerator as any).forBlock['deneyap_rfid_card_present'] = function () {
-    return ['(rfid.PICC_IsNewCardPresent() && rfid.PICC_ReadCardSerial())', cppGenerator.ORDER_LOGICAL_AND];
+    ensureRfidHelpers();
+    return ['rfidKartVarMi()', cppGenerator.ORDER_ATOMIC];
   };
 
   (cppGenerator as any).forBlock['deneyap_rfid_read_uid'] = function () {
-    const funcCode = `String getRfidUID() {
-  String uidStr = "";
-  for (byte i = 0; i < rfid.uid.size; i++) {
-    if (rfid.uid.uidByte[i] < 0x10) uidStr += "0";
-    uidStr += String(rfid.uid.uidByte[i], HEX);
-  }
-  uidStr.toUpperCase();
-  rfid.PICC_HaltA();
-  rfid.PCD_StopCrypto1();
-  return uidStr;
-}`;
-    cppGenerator.addFunction('rfid_get_uid', funcCode);
-    return ['getRfidUID()', cppGenerator.ORDER_ATOMIC];
+    ensureRfidHelpers();
+    return ['rfidSonUID', cppGenerator.ORDER_ATOMIC];
   };
 
   (cppGenerator as any).forBlock['deneyap_rfid_uid_equals'] = function (block: any) {
-    const uid = block.getFieldValue('UID') || '';
-    return [`(getRfidUID() == "${uid.replace(/\s+/g, '').toUpperCase()}")`, cppGenerator.ORDER_EQUALITY];
+    const uid = String(block.getFieldValue('UID') || '').replace(/[\s:-]+/g, '').toUpperCase();
+    ensureRfidHelpers();
+    return [`(rfidSonUID == ${toCppStringLiteral(uid)})`, cppGenerator.ORDER_EQUALITY];
   };
 
   // ==========================================
@@ -916,7 +1105,8 @@ export function registerDeneyapGenerators() {
     const r1 = block.getFieldValue('R1'), r2 = block.getFieldValue('R2'), r3 = block.getFieldValue('R3'), r4 = block.getFieldValue('R4');
     const c1 = block.getFieldValue('C1'), c2 = block.getFieldValue('C2'), c3 = block.getFieldValue('C3');
     cppGenerator.addInclude('keypad_h', '#include <Keypad.h>');
-    cppGenerator.addDeclaration('keypad_3x4', `const byte ROWS_3x4 = 4; const byte COLS_3x4 = 3;
+    // Projede tek tuş takımı nesnesi olur (aynı anahtar: son tanım geçerli)
+    cppGenerator.addDeclaration('keypad_obj', `const byte ROWS_3x4 = 4; const byte COLS_3x4 = 3;
 char keys_3x4[ROWS_3x4][COLS_3x4] = { {'1','2','3'}, {'4','5','6'}, {'7','8','9'}, {'*','0','#'} };
 byte rowPins_3x4[ROWS_3x4] = {${r1}, ${r2}, ${r3}, ${r4}};
 byte colPins_3x4[COLS_3x4] = {${c1}, ${c2}, ${c3}};
@@ -928,7 +1118,7 @@ Keypad customKeypad = Keypad(makeKeymap(keys_3x4), rowPins_3x4, colPins_3x4, ROW
     const r1 = block.getFieldValue('R1'), r2 = block.getFieldValue('R2'), r3 = block.getFieldValue('R3'), r4 = block.getFieldValue('R4');
     const c1 = block.getFieldValue('C1'), c2 = block.getFieldValue('C2'), c3 = block.getFieldValue('C3'), c4 = block.getFieldValue('C4');
     cppGenerator.addInclude('keypad_h', '#include <Keypad.h>');
-    cppGenerator.addDeclaration('keypad_4x4', `const byte ROWS_4x4 = 4; const byte COLS_4x4 = 4;
+    cppGenerator.addDeclaration('keypad_obj', `const byte ROWS_4x4 = 4; const byte COLS_4x4 = 4;
 char keys_4x4[ROWS_4x4][COLS_4x4] = { {'1','2','3','A'}, {'4','5','6','B'}, {'7','8','9','C'}, {'*','0','#','D'} };
 byte rowPins_4x4[ROWS_4x4] = {${r1}, ${r2}, ${r3}, ${r4}};
 byte colPins_4x4[COLS_4x4] = {${c1}, ${c2}, ${c3}, ${c4}};
@@ -936,12 +1126,32 @@ Keypad customKeypad = Keypad(makeKeymap(keys_4x4), rowPins_4x4, colPins_4x4, ROW
     return `// 4x4 Tuş Takımı başlatıldı\n`;
   };
 
+  // "Tuşa basıldı mı?" ve "Basılan tuş" blokları birlikte kullanıldığında tuş kaybolmasın diye
+  // son basılan tuş bir değişkende saklanır (getKey() her çağrıda tuşu tüketir).
+  const ensureKeypadHelpers = () => {
+    cppGenerator.addDeclaration('keypad_last', 'char sonTus = NO_KEY;');
+    cppGenerator.addFunction('tusBasildiMi', `bool tusBasildiMi() {
+  char k = customKeypad.getKey();
+  if (k != NO_KEY) sonTus = k;
+  return sonTus != NO_KEY;
+}`);
+    cppGenerator.addFunction('tusOku', `String tusOku() {
+  char k = customKeypad.getKey();
+  if (k != NO_KEY) sonTus = k;
+  String s = (sonTus == NO_KEY) ? String("") : String(sonTus);
+  sonTus = NO_KEY;
+  return s;
+}`);
+  };
+
   (cppGenerator as any).forBlock['deneyap_keypad_get_key'] = function () {
-    return ['String(customKeypad.getKey())', cppGenerator.ORDER_ATOMIC];
+    ensureKeypadHelpers();
+    return ['tusOku()', cppGenerator.ORDER_ATOMIC];
   };
 
   (cppGenerator as any).forBlock['deneyap_keypad_is_pressed'] = function () {
-    return ['(customKeypad.getKey() != NO_KEY)', cppGenerator.ORDER_RELATIONAL];
+    ensureKeypadHelpers();
+    return ['tusBasildiMi()', cppGenerator.ORDER_ATOMIC];
   };
 
   // ==========================================
@@ -959,132 +1169,239 @@ Keypad customKeypad = Keypad(makeKeymap(keys_4x4), rowPins_4x4, colPins_4x4, ROW
     const file = block.getFieldValue('FILE');
     const text = cppGenerator.valueToCode(block, 'TEXT', cppGenerator.ORDER_NONE) || '""';
     const nl = block.getFieldValue('NEWLINE') === 'TRUE';
-    return `File f = SD.open("${file}", FILE_APPEND); if (f) { f.${nl ? 'println' : 'print'}(${text}); f.close(); }\n`;
+    return `{ File f = SD.open(${toCppStringLiteral(file)}, FILE_APPEND); if (f) { f.${nl ? 'println' : 'print'}(${text}); f.close(); } }\n`;
   };
 
   (cppGenerator as any).forBlock['deneyap_sd_read'] = function (block: any) {
     const file = block.getFieldValue('FILE');
-    return [`(SD.open("${file}").readString())`, cppGenerator.ORDER_ATOMIC];
+    return [`(SD.open(${toCppStringLiteral(file)}).readString())`, cppGenerator.ORDER_ATOMIC];
   };
 
   (cppGenerator as any).forBlock['deneyap_sd_exists'] = function (block: any) {
     const file = block.getFieldValue('FILE');
-    return [`SD.exists("${file}")`, cppGenerator.ORDER_ATOMIC];
+    return [`SD.exists(${toCppStringLiteral(file)})`, cppGenerator.ORDER_ATOMIC];
   };
 
   (cppGenerator as any).forBlock['deneyap_sd_remove'] = function (block: any) {
     const file = block.getFieldValue('FILE');
-    return `SD.remove("${file}");\n`;
+    return `SD.remove(${toCppStringLiteral(file)});\n`;
   };
 
   // ==========================================
   // 23. ☁ Nesnelerin İnterneti
   // ==========================================
 
-  (cppGenerator as any).forBlock['deneyap_wifi_connect'] = function (block: any) {
-    const ssid = block.getFieldValue('SSID');
-    const pass = block.getFieldValue('PASS');
+  // WiFi ve MQTT (EPNİ Ortaokul 8. Bölüm: Adafruit IO, Lise 10. Bölüm: Wi-Fi)
+  const ensureWifi = () => {
     cppGenerator.addInclude('wifi_h', '#include <WiFi.h>');
-    cppGenerator.addSetup('wifi_begin', `WiFi.begin("${ssid}", "${pass}");`);
-    return `// WiFi bağlanıyor: "${ssid}"\n`;
+  };
+
+  (cppGenerator as any).forBlock['deneyap_wifi_connect'] = function (block: any) {
+    const ssid = toCppStringLiteral(block.getFieldValue('SSID'));
+    const pass = toCppStringLiteral(block.getFieldValue('PASS'));
+    ensureWifi();
+    cppGenerator.addFunction('wifiBaglan', `void wifiBaglan(const char* ssid, const char* sifre) {
+  WiFi.mode(WIFI_STA);
+  WiFi.begin(ssid, sifre);
+  unsigned long baslangic = millis();
+  // En fazla 15 sn bağlantı beklenir; program bağlantı olmadan da çalışmaya devam eder
+  while (WiFi.status() != WL_CONNECTED && millis() - baslangic < 15000) {
+    delay(250);
+  }
+}`);
+    return `wifiBaglan(${ssid}, ${pass});\n`;
   };
 
   (cppGenerator as any).forBlock['deneyap_wifi_status'] = function () {
+    ensureWifi();
     return ['(WiFi.status() == WL_CONNECTED)', cppGenerator.ORDER_EQUALITY];
   };
 
   (cppGenerator as any).forBlock['deneyap_wifi_ip'] = function () {
+    ensureWifi();
     return ['WiFi.localIP().toString()', cppGenerator.ORDER_ATOMIC];
   };
 
-  (cppGenerator as any).forBlock['deneyap_mqtt_connect'] = function (block: any) {
-    const server = block.getFieldValue('SERVER');
-    const port = block.getFieldValue('PORT') || 1883;
-    const client = block.getFieldValue('CLIENT_ID') || 'DeneyapClient';
+  const ensureHttp = () => {
+    ensureWifi();
+    cppGenerator.addInclude('http_h', '#include <HTTPClient.h>');
+    cppGenerator.addDeclaration(
+      'http_get_fn',
+      'String httpSonYanit = "";\nint httpGet(String url) {\n  if (WiFi.status() != WL_CONNECTED) return -1;\n  HTTPClient http;\n  http.begin(url);\n  int kod = http.GET();\n  httpSonYanit = kod > 0 ? http.getString() : "";\n  http.end();\n  return kod;\n}'
+    );
+  };
+
+  (cppGenerator as any).forBlock['deneyap_http_get'] = function (block: any) {
+    ensureHttp();
+    const url = cppGenerator.valueToCode(block, 'URL', cppGenerator.ORDER_NONE) || '""';
+    return [`httpGet(String(${url}))`, cppGenerator.ORDER_ATOMIC];
+  };
+
+  (cppGenerator as any).forBlock['deneyap_http_response'] = function () {
+    ensureHttp();
+    return ['httpSonYanit', cppGenerator.ORDER_ATOMIC];
+  };
+
+  const ensureMqtt = () => {
+    ensureWifi();
     cppGenerator.addInclude('mqtt_h', '#include <PubSubClient.h>\n#include <WiFiClient.h>');
-    cppGenerator.addDeclaration('mqtt_client', `WiFiClient espClient;\nPubSubClient mqttClient(espClient);`);
-    cppGenerator.addSetup('mqtt_setup', `mqttClient.setServer("${server}", ${port});\n  mqttClient.connect("${client}");`);
-    return `// MQTT Bağlan: ${server}:${port}\n`;
+    cppGenerator.addDeclaration(
+      'mqtt_client',
+      'WiFiClient espClient;\nPubSubClient mqttClient(espClient);\nString mqttLastMessage = "";\nString mqttIstemci = "DeneyapClient";\nString mqttKullanici = "";\nString mqttSifre = "";'
+    );
+    cppGenerator.addFunction('mqttCallback', `void mqttCallback(char* konu, byte* veri, unsigned int uzunluk) {
+  mqttLastMessage = "";
+  for (unsigned int i = 0; i < uzunluk; i++) mqttLastMessage += (char)veri[i];
+}`);
+    cppGenerator.addFunction('mqttBaglantiKontrol', `bool mqttBaglantiKontrol() {
+  if (mqttClient.connected()) return true;
+  if (WiFi.status() != WL_CONNECTED) return false;
+  if (mqttKullanici.length() > 0) {
+    return mqttClient.connect(mqttIstemci.c_str(), mqttKullanici.c_str(), mqttSifre.c_str());
+  }
+  return mqttClient.connect(mqttIstemci.c_str());
+}`);
+  };
+
+  (cppGenerator as any).forBlock['deneyap_mqtt_connect'] = function (block: any) {
+    const server = toCppStringLiteral(block.getFieldValue('SERVER') || 'broker.hivemq.com');
+    const port = Number(block.getFieldValue('PORT')) || 1883;
+    const client = toCppStringLiteral(block.getFieldValue('CLIENT_ID') || 'DeneyapClient');
+    const user = toCppStringLiteral(block.getFieldValue('USER') || '');
+    const pass = toCppStringLiteral(block.getFieldValue('PASS') || '');
+    ensureMqtt();
+    return `mqttIstemci = ${client};\nmqttKullanici = ${user};\nmqttSifre = ${pass};\nmqttClient.setServer(${server}, ${port});\nmqttClient.setCallback(mqttCallback);\nmqttBaglantiKontrol();\n`;
   };
 
   (cppGenerator as any).forBlock['deneyap_mqtt_subscribe'] = function (block: any) {
-    const topic = block.getFieldValue('TOPIC');
-    return `mqttClient.subscribe("${topic}");\n`;
+    const topic = toCppStringLiteral(block.getFieldValue('TOPIC'));
+    ensureMqtt();
+    return `if (mqttBaglantiKontrol()) mqttClient.subscribe(${topic});\n`;
   };
 
   (cppGenerator as any).forBlock['deneyap_mqtt_publish'] = function (block: any) {
-    const topic = block.getFieldValue('TOPIC');
+    const topic = toCppStringLiteral(block.getFieldValue('TOPIC'));
     const msg = cppGenerator.valueToCode(block, 'MSG', cppGenerator.ORDER_NONE) || '""';
-    return `mqttClient.publish("${topic}", String(${msg}).c_str());\n`;
+    ensureMqtt();
+    return `if (mqttBaglantiKontrol()) mqttClient.publish(${topic}, String(${msg}).c_str());\n`;
   };
 
   (cppGenerator as any).forBlock['deneyap_mqtt_loop'] = function () {
-    return `mqttClient.loop();\n`;
+    ensureMqtt();
+    return `mqttBaglantiKontrol();\nmqttClient.loop();\n`;
   };
 
   (cppGenerator as any).forBlock['deneyap_mqtt_message'] = function () {
+    ensureMqtt();
     return ['mqttLastMessage', cppGenerator.ORDER_ATOMIC];
   };
 
   // ==========================================
-  // 24. ☪ Deneyap LED Matris
+  // 24. ☪ Deneyap LED Matris (Deneyap 5x7 LED Matris, I2C 0x0A)
   // ==========================================
+  // Modül çoklamalı (multiplex) çalışır: drawLedMatrix() çağrıldığı süre boyunca görüntü
+  // tazelenir. Bloklar bir görüntü tamponunu (35 piksel) günceller ve tamponu çizer.
+  const MATRIX_ICONS: Record<string, string[]> = {
+    HEART: ['01010', '11111', '11111', '11111', '01110', '00100', '00000'],
+    SMILE: ['00000', '01010', '00000', '00100', '10001', '01110', '00000'],
+    SAD: ['00000', '01010', '00000', '00100', '01110', '10001', '00000'],
+    ARROW_UP: ['00100', '01110', '10101', '00100', '00100', '00100', '00100'],
+    ARROW_DOWN: ['00100', '00100', '00100', '00100', '10101', '01110', '00100'],
+    STAR: ['00100', '00100', '11111', '01110', '01010', '10001', '00000'],
+    CHECK: ['00000', '00001', '00010', '10100', '01000', '00000', '00000']
+  };
+
+  const ensureMatrix = (addr = '0x0A') => {
+    cppGenerator.addInclude('deneyap_matrix_h', '#include <Deneyap_5x7LedEkran.h>');
+    cppGenerator.addDeclaration('deneyap_matrix', 'DotMatrix ledMatris;\nbyte ledMatrisBuf[35] = {0};');
+    cppGenerator.addSetup('deneyap_matrix_begin', `ledMatris.begin(${addr});`);
+    cppGenerator.addFunction('ledMatrisCiz', `void ledMatrisCiz() {
+  ledMatris.drawLedMatrix(ledMatrisBuf, 20);
+}`);
+  };
+
+  const rowsToCpp = (rows: string[]) => {
+    const bits: string[] = [];
+    for (let r = 0; r < 7; r++) {
+      const row = (rows[r] || '').padEnd(5, '0').slice(0, 5);
+      for (const ch of row) bits.push(ch === '1' ? '1' : '0');
+    }
+    return bits.join(', ');
+  };
 
   (cppGenerator as any).forBlock['deneyap_matrix_init'] = function (block: any) {
-    const addr = block.getFieldValue('ADDR') || '0x70';
-    cppGenerator.addInclude('matrix_h', '#include <Deneyap_LedMatris.h>');
-    cppGenerator.addDeclaration('matrix_obj', `LedMatris ledMatris;`);
-    cppGenerator.addSetup('matrix_begin', `ledMatris.begin(${addr});`);
-    return `// LED Matris (${addr}) başlatıldı\n`;
+    const addr = block.getFieldValue('ADDR') || '0x0A';
+    ensureMatrix(addr);
+    return `// Deneyap LED Matris (${addr}) başlatıldı\n`;
   };
 
   (cppGenerator as any).forBlock['deneyap_matrix_pattern'] = function (block: any) {
-    const pattern = block.getFieldValue('PATTERN');
-    return `// LED Matris deseni: ${pattern}\n`;
+    const pattern = String(block.getFieldValue('PATTERN') || '');
+    ensureMatrix();
+    const rows = pattern
+      .split(/[,\s]+/)
+      .filter(Boolean)
+      .map((p) => p.replace(/^0b/i, '').replace(/[^01]/g, ''));
+    return `{\n  const byte desen[35] = {${rowsToCpp(rows)}};\n  memcpy(ledMatrisBuf, desen, 35);\n}\nledMatrisCiz();\n`;
   };
 
   (cppGenerator as any).forBlock['deneyap_matrix_icon'] = function (block: any) {
     const icon = block.getFieldValue('ICON');
-    return `ledMatris.drawIcon("${icon}");\n`;
+    ensureMatrix();
+    const rows = MATRIX_ICONS[icon] || MATRIX_ICONS.HEART;
+    return `{\n  const byte ikon[35] = {${rowsToCpp(rows)}};\n  memcpy(ledMatrisBuf, ikon, 35);\n}\nledMatrisCiz();\n`;
   };
 
   (cppGenerator as any).forBlock['deneyap_matrix_pixel'] = function (block: any) {
-    const x = block.getFieldValue('X');
-    const y = block.getFieldValue('Y');
-    const state = block.getFieldValue('STATE');
-    return `ledMatris.setPixel(${x}, ${y}, ${state});\n`;
+    const x = Number(block.getFieldValue('X')) || 0;
+    const y = Number(block.getFieldValue('Y')) || 0;
+    const state = block.getFieldValue('STATE') === '0' ? 0 : 1;
+    ensureMatrix();
+    return `ledMatrisBuf[${y} * 5 + ${x}] = ${state};\nledMatrisCiz();\n`;
   };
 
   (cppGenerator as any).forBlock['deneyap_matrix_row'] = function (block: any) {
-    const row = block.getFieldValue('ROW');
-    const val = block.getFieldValue('VAL');
-    return `ledMatris.setRow(${row}, ${val});\n`;
+    const row = Number(block.getFieldValue('ROW')) || 0;
+    const val = String(block.getFieldValue('VAL') || '0b00000').replace(/^0b/i, '').replace(/[^01]/g, '').padStart(5, '0').slice(-5);
+    ensureMatrix();
+    const sets = [...val].map((b, i) => `ledMatrisBuf[${row * 5 + i}] = ${b};`).join(' ');
+    return `${sets}\nledMatrisCiz();\n`;
   };
 
   (cppGenerator as any).forBlock['deneyap_matrix_col'] = function (block: any) {
-    const col = block.getFieldValue('COL');
-    const val = block.getFieldValue('VAL');
-    return `ledMatris.setCol(${col}, ${val});\n`;
+    const col = Number(block.getFieldValue('COL')) || 0;
+    const val = String(block.getFieldValue('VAL') || '0b0000000').replace(/^0b/i, '').replace(/[^01]/g, '').padStart(7, '0').slice(-7);
+    ensureMatrix();
+    const sets = [...val].map((b, i) => `ledMatrisBuf[${i * 5 + col}] = ${b};`).join(' ');
+    return `${sets}\nledMatrisCiz();\n`;
   };
 
   (cppGenerator as any).forBlock['deneyap_matrix_clear'] = function () {
-    return `ledMatris.clear();\n`;
+    ensureMatrix();
+    return `memset(ledMatrisBuf, 0, sizeof(ledMatrisBuf));\nledMatris.resetDotRows();\n`;
   };
 
   (cppGenerator as any).forBlock['deneyap_matrix_brightness'] = function (block: any) {
     const bright = block.getFieldValue('BRIGHT');
-    return `ledMatris.setBrightness(${bright});\n`;
+    ensureMatrix();
+    // Deneyap 5x7 LED Matris kütüphanesi parlaklık ayarı sunmaz
+    return `// LED Matris parlaklık (${bright}) bu modülde desteklenmiyor\n`;
   };
 
   // ==========================================
-  // 25. ☪ Deneyap OLED Ekran
+  // 25. ☪ Deneyap OLED Ekran (SSD1306 128x64, Adafruit SSD1306 kütüphanesi)
   // ==========================================
 
-  (cppGenerator as any).forBlock['deneyap_oled_init'] = function (block: any) {
-    const addr = block.getFieldValue('ADDR') || '0x3C';
+  const ensureOled = (addr = '0x3C') => {
+    cppGenerator.addInclude('wire_h', '#include <Wire.h>');
     cppGenerator.addInclude('oled_h', '#include <Adafruit_GFX.h>\n#include <Adafruit_SSD1306.h>');
     cppGenerator.addDeclaration('oled_obj', `Adafruit_SSD1306 display(128, 64, &Wire, -1);`);
     cppGenerator.addSetup('oled_begin', `display.begin(SSD1306_SWITCHCAPVCC, ${addr});\n  display.clearDisplay();\n  display.setTextColor(SSD1306_WHITE);`);
+  };
+
+  (cppGenerator as any).forBlock['deneyap_oled_init'] = function (block: any) {
+    const addr = block.getFieldValue('ADDR') || '0x3C';
+    ensureOled(addr);
     return `// OLED Ekran (${addr}) başlatıldı\n`;
   };
 
@@ -1093,6 +1410,7 @@ Keypad customKeypad = Keypad(makeKeymap(keys_4x4), rowPins_4x4, colPins_4x4, ROW
     const y = block.getFieldValue('Y');
     const size = block.getFieldValue('SIZE');
     const text = cppGenerator.valueToCode(block, 'TEXT', cppGenerator.ORDER_NONE) || '""';
+    ensureOled();
     return `display.setTextSize(${size});\ndisplay.setCursor(${x}, ${y});\ndisplay.print(${text});\n`;
   };
 
@@ -1101,20 +1419,24 @@ Keypad customKeypad = Keypad(makeKeymap(keys_4x4), rowPins_4x4, colPins_4x4, ROW
     const y = block.getFieldValue('Y');
     const size = block.getFieldValue('SIZE');
     const val = cppGenerator.valueToCode(block, 'VAL', cppGenerator.ORDER_NONE) || '0';
+    ensureOled();
     return `display.setTextSize(${size});\ndisplay.setCursor(${x}, ${y});\ndisplay.print(${val});\n`;
   };
 
   (cppGenerator as any).forBlock['deneyap_oled_clear'] = function () {
+    ensureOled();
     return `display.clearDisplay();\n`;
   };
 
   (cppGenerator as any).forBlock['deneyap_oled_show'] = function () {
+    ensureOled();
     return `display.display();\n`;
   };
 
   (cppGenerator as any).forBlock['deneyap_oled_draw_line'] = function (block: any) {
     const x1 = block.getFieldValue('X1'), y1 = block.getFieldValue('Y1');
     const x2 = block.getFieldValue('X2'), y2 = block.getFieldValue('Y2');
+    ensureOled();
     return `display.drawLine(${x1}, ${y1}, ${x2}, ${y2}, SSD1306_WHITE);\n`;
   };
 
@@ -1122,6 +1444,7 @@ Keypad customKeypad = Keypad(makeKeymap(keys_4x4), rowPins_4x4, colPins_4x4, ROW
     const x = block.getFieldValue('X'), y = block.getFieldValue('Y');
     const w = block.getFieldValue('W'), h = block.getFieldValue('H');
     const fill = block.getFieldValue('FILL') === 'FILLED';
+    ensureOled();
     return fill ? `display.fillRect(${x}, ${y}, ${w}, ${h}, SSD1306_WHITE);\n` : `display.drawRect(${x}, ${y}, ${w}, ${h}, SSD1306_WHITE);\n`;
   };
 
@@ -1129,11 +1452,13 @@ Keypad customKeypad = Keypad(makeKeymap(keys_4x4), rowPins_4x4, colPins_4x4, ROW
     const x = block.getFieldValue('X'), y = block.getFieldValue('Y');
     const r = block.getFieldValue('R');
     const fill = block.getFieldValue('FILL') === 'FILLED';
+    ensureOled();
     return fill ? `display.fillCircle(${x}, ${y}, ${r}, SSD1306_WHITE);\n` : `display.drawCircle(${x}, ${y}, ${r}, SSD1306_WHITE);\n`;
   };
 
   (cppGenerator as any).forBlock['deneyap_oled_scroll'] = function (block: any) {
     const dir = block.getFieldValue('DIR');
+    ensureOled();
     if (dir === 'RIGHT') return `display.startscrollright(0x00, 0x0F);\n`;
     if (dir === 'LEFT') return `display.startscrollleft(0x00, 0x0F);\n`;
     if (dir === 'DIAG_RIGHT') return `display.startscrolldiagright(0x00, 0x0F);\n`;
@@ -1142,337 +1467,770 @@ Keypad customKeypad = Keypad(makeKeymap(keys_4x4), rowPins_4x4, colPins_4x4, ROW
   };
 
   // ==========================================
-  // 26 & 27. ☪ Deneyap Algılayıcılar (I2C)
+  // 26 & 27. ☪ Deneyap Algılayıcılar (I2C modüller)
   // ==========================================
+  // Her modül resmi Deneyap Arduino kütüphanesi ve varsayılan I2C adresiyle kullanılır.
+  // Kütüphaneler offline toolchain'de toolchain/user/libraries altında kuruludur.
 
-  // Barometre
+  /** Bir Deneyap I2C modülünü (include + nesne + begin) bir kez tanımlar. */
+  const useModule = (key: string, header: string, decl: string, setup: string) => {
+    cppGenerator.addInclude('wire_h', '#include <Wire.h>');
+    cppGenerator.addInclude(`${key}_h`, `#include <${header}>`);
+    cppGenerator.addDeclaration(`${key}_obj`, decl);
+    if (setup) cppGenerator.addSetup(`${key}_begin`, setup);
+  };
+
+  // Basınç Ölçer (Deneyap Basınç Ölçer - MS5637, 0x76)
+  const ensureBaro = (addr = '0x76') =>
+    useModule('deneyap_baro', 'Deneyap_BasincOlcer.h', 'AtmosphericPressure Barometre;', `Barometre.begin(${addr});`);
+
   (cppGenerator as any).forBlock['deneyap_i2c_barometer_init'] = function (block: any) {
-    const addr = block.getFieldValue('ADDR');
-    cppGenerator.addInclude('deneyap_baro_h', '#include <Deneyap_BasincOlcer.h>');
-    cppGenerator.addDeclaration('baro_obj', 'BasincOlcer Barometre;');
-    cppGenerator.addSetup('baro_begin', `Barometre.begin(${addr});`);
-    return `// Deneyap Barometre (${addr}) başlatıldı\n`;
+    const addr = block.getFieldValue('ADDR') || '0x76';
+    ensureBaro(addr);
+    return `// Deneyap Basınç Ölçer (${addr}) başlatıldı\n`;
   };
 
   (cppGenerator as any).forBlock['deneyap_i2c_barometer_temp'] = function () {
-    return ['Barometre.getTemperature()', cppGenerator.ORDER_ATOMIC];
+    ensureBaro();
+    return ['Barometre.getTemp()', cppGenerator.ORDER_ATOMIC];
   };
 
   (cppGenerator as any).forBlock['deneyap_i2c_barometer_pressure'] = function () {
+    ensureBaro();
     return ['Barometre.getPressure()', cppGenerator.ORDER_ATOMIC];
   };
 
   (cppGenerator as any).forBlock['deneyap_i2c_barometer_altitude'] = function () {
-    return ['Barometre.getAltitude()', cppGenerator.ORDER_ATOMIC];
+    ensureBaro();
+    // Uluslararası standart atmosfer formülü (deniz seviyesi 1013.25 hPa)
+    return ['(44330.0 * (1.0 - pow(Barometre.getPressure() / 1013.25, 0.1903)))', cppGenerator.ORDER_ATOMIC];
   };
 
-  // BME280
+  // Sıcaklık Nem Basınç Ölçer (SHT4x 0x44 + Basınç Ölçer 0x76)
+  const ensureSht4x = () => {
+    useModule('deneyap_sht4x', 'Deneyap_SicaklikNemBasincOlcer.h', 'SHT4x SicaklikNem;', 'SicaklikNem.begin(0x44);');
+    cppGenerator.addFunction('readSht4x', `float readSht4x(bool nem) {
+  SicaklikNem.measure();
+  return nem ? SicaklikNem.RHtoPercent() : SicaklikNem.TtoDegC();
+}`);
+  };
+
   (cppGenerator as any).forBlock['deneyap_i2c_bme280_init'] = function (block: any) {
-    const addr = block.getFieldValue('ADDR');
-    cppGenerator.addInclude('deneyap_bme_h', '#include <Deneyap_CevreBasinc.h>');
-    cppGenerator.addDeclaration('bme_obj', 'CevreBasinc BME280;');
-    cppGenerator.addSetup('bme_begin', `BME280.begin(${addr});`);
-    return `// Deneyap BME280 (${addr}) başlatıldı\n`;
+    const addr = block.getFieldValue('ADDR') || '0x76';
+    ensureSht4x();
+    ensureBaro(addr);
+    return `// Deneyap Sıcaklık Nem Basınç Ölçer başlatıldı\n`;
   };
 
   (cppGenerator as any).forBlock['deneyap_i2c_bme280_temp'] = function () {
-    return ['BME280.getTemperature()', cppGenerator.ORDER_ATOMIC];
+    ensureSht4x();
+    return ['readSht4x(false)', cppGenerator.ORDER_ATOMIC];
   };
 
   (cppGenerator as any).forBlock['deneyap_i2c_bme280_humidity'] = function () {
-    return ['BME280.getHumidity()', cppGenerator.ORDER_ATOMIC];
+    ensureSht4x();
+    return ['readSht4x(true)', cppGenerator.ORDER_ATOMIC];
   };
 
   (cppGenerator as any).forBlock['deneyap_i2c_bme280_pressure'] = function () {
-    return ['BME280.getPressure()', cppGenerator.ORDER_ATOMIC];
+    ensureBaro();
+    return ['Barometre.getPressure()', cppGenerator.ORDER_ATOMIC];
   };
 
-  // Pusula
+  // Pusula (Deneyap 9-Eksen manyetometre, 0x60)
   (cppGenerator as any).forBlock['deneyap_i2c_compass_init'] = function () {
-    cppGenerator.addInclude('deneyap_pusula_h', '#include <Deneyap_Pusula.h>');
-    cppGenerator.addDeclaration('pusula_obj', 'Pusula PusulaSens;&');
-    cppGenerator.addSetup('pusula_begin', 'PusulaSens.begin();');
-    return `// Deneyap Pusula başlatıldı\n`;
+    ensureMagnetometer();
+    return `// Deneyap Pusula (manyetometre) başlatıldı\n`;
   };
 
   (cppGenerator as any).forBlock['deneyap_i2c_compass_read'] = function (block: any) {
-    const axis = block.getFieldValue('AXIS');
-    return [`PusulaSens.get${axis}()`, cppGenerator.ORDER_ATOMIC];
+    const axis = block.getFieldValue('AXIS') || 'X';
+    ensureMagnetometer();
+    return [`readMagnetic('${axis}')`, cppGenerator.ORDER_ATOMIC];
   };
 
   (cppGenerator as any).forBlock['deneyap_i2c_compass_angle'] = function () {
-    return ['PusulaSens.getHeading()', cppGenerator.ORDER_ATOMIC];
+    ensureMagnetometer();
+    return [`readMagnetic('A')`, cppGenerator.ORDER_ATOMIC];
   };
 
-  // 6 Eksen Ataletsel (IMU)
+  // 6 Eksen Ataletsel Ölçüm Birimi (LSM6DSM modülü, 0x6B)
+  const ensureImu6 = () =>
+    useModule('deneyap_imu6', 'Deneyap_6EksenAtaletselOlcumBirimi.h', 'LSM6DSM IMU6;', 'IMU6.begin(0x6B);');
+
   (cppGenerator as any).forBlock['deneyap_i2c_imu6_init'] = function () {
-    cppGenerator.addInclude('deneyap_imu_h', '#include <Deneyap_6EksenAtaletsel.h>');
-    cppGenerator.addDeclaration('imu6_obj', 'LSM6DSM IMU6;');
-    cppGenerator.addSetup('imu6_begin', 'IMU6.begin();');
+    ensureImu6();
     return `// Deneyap 6-Eksen Ataletsel başlatıldı\n`;
   };
 
   (cppGenerator as any).forBlock['deneyap_i2c_imu6_accel'] = function (block: any) {
-    const axis = block.getFieldValue('AXIS');
+    const axis = block.getFieldValue('AXIS') || 'X';
+    ensureImu6();
     return [`IMU6.readFloatAccel${axis}()`, cppGenerator.ORDER_ATOMIC];
   };
 
   (cppGenerator as any).forBlock['deneyap_i2c_imu6_gyro'] = function (block: any) {
-    const axis = block.getFieldValue('AXIS');
+    const axis = block.getFieldValue('AXIS') || 'X';
+    ensureImu6();
     return [`IMU6.readFloatGyro${axis}()`, cppGenerator.ORDER_ATOMIC];
   };
 
   (cppGenerator as any).forBlock['deneyap_i2c_imu6_temp'] = function () {
+    ensureImu6();
     return ['IMU6.readTempC()', cppGenerator.ORDER_ATOMIC];
   };
 
-  // Jest / Renk (APDS9960)
+  // Hareket, Işık, Renk Algılayıcı ve Mesafe Ölçer (APDS9960, 0x39)
+  const ensureApds = () => {
+    useModule(
+      'deneyap_apds',
+      'Deneyap_HareketIsikRenkAlgilayiciMesafeOlcer.h',
+      'APDS9960 JestRenk;',
+      'JestRenk.begin(0x39);\n  JestRenk.enableProximity(true);\n  JestRenk.enableGesture(true);\n  JestRenk.enableColor(true);'
+    );
+    cppGenerator.addFunction('readApdsGesture', `String readApdsGesture() {
+  uint8_t g = JestRenk.readGesture();
+  if (g == APDS9960_UP) return "YUKARI";
+  if (g == APDS9960_DOWN) return "ASAGI";
+  if (g == APDS9960_LEFT) return "SOL";
+  if (g == APDS9960_RIGHT) return "SAG";
+  return "";
+}`);
+    cppGenerator.addFunction('readApdsColor', `uint16_t readApdsColor(char ch) {
+  uint16_t r = 0, g = 0, b = 0, c = 0;
+  JestRenk.getColorData(&r, &g, &b, &c);
+  if (ch == 'R') return r;
+  if (ch == 'G') return g;
+  if (ch == 'B') return b;
+  return c;
+}`);
+  };
+
   (cppGenerator as any).forBlock['deneyap_i2c_apds9960_init'] = function () {
-    cppGenerator.addInclude('deneyap_apds_h', '#include <Deneyap_JestAlgilama.h>');
-    cppGenerator.addDeclaration('apds_obj', 'Gesture APDS9960;');
-    cppGenerator.addSetup('apds_begin', 'APDS9960.begin();');
-    return `// Deneyap Jest Algılama başlatıldı\n`;
+    ensureApds();
+    return `// Deneyap Hareket/Işık/Renk/Mesafe algılayıcı başlatıldı\n`;
   };
 
   (cppGenerator as any).forBlock['deneyap_i2c_apds9960_gesture'] = function () {
-    return ['APDS9960.getGestureString()', cppGenerator.ORDER_ATOMIC];
+    ensureApds();
+    return ['readApdsGesture()', cppGenerator.ORDER_ATOMIC];
   };
 
   (cppGenerator as any).forBlock['deneyap_i2c_apds9960_color'] = function (block: any) {
-    const ch = block.getFieldValue('CHANNEL');
-    return [`APDS9960.getColor${ch}()`, cppGenerator.ORDER_ATOMIC];
+    const ch = block.getFieldValue('CHANNEL') || 'R';
+    ensureApds();
+    return [`readApdsColor('${ch}')`, cppGenerator.ORDER_ATOMIC];
   };
 
   (cppGenerator as any).forBlock['deneyap_i2c_apds9960_proximity'] = function () {
-    return ['APDS9960.readProximity()', cppGenerator.ORDER_ATOMIC];
+    ensureApds();
+    return ['JestRenk.readProximity()', cppGenerator.ORDER_ATOMIC];
   };
 
-  // Sıcaklık Nem (DHT20 / SHT)
+  // Sıcaklık Nem Ölçer (SHTC3, 0x70)
+  const ensureTempHum = () => {
+    useModule('deneyap_temphum', 'Deneyap_SicaklikNemOlcer.h', 'TempHum SicaklikNemOlcer;', 'SicaklikNemOlcer.begin(0x70);');
+  };
+
   (cppGenerator as any).forBlock['deneyap_i2c_dht_init'] = function () {
-    cppGenerator.addInclude('deneyap_sht_h', '#include <Deneyap_SicaklikNemBasinc.h>');
-    cppGenerator.addDeclaration('sht_obj', 'SHT3x SHT;');
-    cppGenerator.addSetup('sht_begin', 'SHT.begin();');
-    return `// Deneyap Sıcaklık Nem başlatıldı\n`;
+    ensureTempHum();
+    return `// Deneyap Sıcaklık Nem Ölçer başlatıldı\n`;
   };
 
   (cppGenerator as any).forBlock['deneyap_i2c_dht_temp'] = function () {
-    return ['SHT.getTemperature()', cppGenerator.ORDER_ATOMIC];
+    ensureTempHum();
+    return ['SicaklikNemOlcer.getTempValue()', cppGenerator.ORDER_ATOMIC];
   };
 
   (cppGenerator as any).forBlock['deneyap_i2c_dht_humidity'] = function () {
-    return ['SHT.getHumidity()', cppGenerator.ORDER_ATOMIC];
+    ensureTempHum();
+    return ['SicaklikNemOlcer.getHumValue()', cppGenerator.ORDER_ATOMIC];
   };
 
-  // Derinlik
+  // Derinlik Ölçer (ToF, 0x29) - Lazer mesafe blokları da bu modülü kullanır
+  const ensureTof = () =>
+    useModule('deneyap_tof', 'Deneyap_DerinlikOlcer.h', 'TofRangeFinder MesafeOlcer;', 'MesafeOlcer.begin(0x29);');
+
   (cppGenerator as any).forBlock['deneyap_i2c_depth_init'] = function () {
-    return `// Deneyap Derinlik başlatıldı\n`;
+    ensureTof();
+    return `// Deneyap Derinlik Ölçer başlatıldı\n`;
   };
 
   (cppGenerator as any).forBlock['deneyap_i2c_depth_read'] = function () {
-    return ['readDeneyapDepth()', cppGenerator.ORDER_ATOMIC];
+    ensureTof();
+    // Kütüphane mm döndürür; blok cm gösterir
+    return ['(MesafeOlcer.ReadDistance() / 10.0)', cppGenerator.ORDER_ATOMIC];
   };
 
-  // Duman / Gaz
+  // Duman Dedektörü (0x20)
+  const ensureSmoke = () =>
+    useModule('deneyap_smoke', 'Deneyap_DumanDedektoru.h', 'SmokeDetector DumanSensor;', 'DumanSensor.begin(0x20);');
+
   (cppGenerator as any).forBlock['deneyap_i2c_smoke_init'] = function () {
-    return `// Deneyap Gaz/Duman Sensörü başlatıldı\n`;
+    ensureSmoke();
+    return `// Deneyap Duman Dedektörü başlatıldı\n`;
   };
 
   (cppGenerator as any).forBlock['deneyap_i2c_smoke_val'] = function () {
-    return ['readDeneyapSmoke()', cppGenerator.ORDER_ATOMIC];
+    ensureSmoke();
+    return ['DumanSensor.ReadSmokeAnalog()', cppGenerator.ORDER_ATOMIC];
   };
 
   (cppGenerator as any).forBlock['deneyap_i2c_smoke_detected'] = function () {
-    return ['(readDeneyapSmoke() > 300)', cppGenerator.ORDER_RELATIONAL];
+    ensureSmoke();
+    return ['DumanSensor.ReadSmokeDigital()', cppGenerator.ORDER_ATOMIC];
   };
 
-  // Joystick (I2C)
+  // Kumanda Kolu (Joystick, 0x1A)
+  const ensureJoystick = () =>
+    useModule('deneyap_joystick', 'Deneyap_KumandaKolu.h', 'Joystick KumandaKolu;', 'KumandaKolu.begin(0x1A);');
+
   (cppGenerator as any).forBlock['deneyap_i2c_joystick_init'] = function () {
-    return `// Deneyap I2C Joystick başlatıldı\n`;
+    ensureJoystick();
+    return `// Deneyap Kumanda Kolu başlatıldı\n`;
   };
 
   (cppGenerator as any).forBlock['deneyap_i2c_joystick_axis'] = function (block: any) {
-    const axis = block.getFieldValue('AXIS');
-    return [`readDeneyapJoystick_${axis}()`, cppGenerator.ORDER_ATOMIC];
+    const axis = block.getFieldValue('AXIS') === 'Y' ? 'y' : 'x';
+    ensureJoystick();
+    return [`KumandaKolu.${axis}Read()`, cppGenerator.ORDER_ATOMIC];
   };
 
   (cppGenerator as any).forBlock['deneyap_i2c_joystick_button'] = function () {
-    return ['readDeneyapJoystick_Button()', cppGenerator.ORDER_ATOMIC];
+    ensureJoystick();
+    return ['KumandaKolu.swRead()', cppGenerator.ORDER_ATOMIC];
   };
 
-  // Çift Çizgi İzleyen
+  // Çift Kanallı Çizgi Algılayıcı (0x07)
+  const ensureLine = () =>
+    useModule('deneyap_line', 'Deneyap_CiftKanalliCizgiAlgilama.h', 'LineFollower2Channel CizgiSensor;', 'CizgiSensor.begin(0x07);');
+
   (cppGenerator as any).forBlock['deneyap_i2c_line_init'] = function () {
-    return `// Deneyap Çizgi İzleyen başlatıldı\n`;
+    ensureLine();
+    return `// Deneyap Çizgi Algılayıcı başlatıldı\n`;
   };
 
   (cppGenerator as any).forBlock['deneyap_i2c_line_read'] = function (block: any) {
-    const side = block.getFieldValue('SIDE');
-    return [`readDeneyapLine_${side}()`, cppGenerator.ORDER_ATOMIC];
+    const ch = block.getFieldValue('SIDE') === 'RIGHT' ? 2 : 1;
+    ensureLine();
+    return [`CizgiSensor.ReadLineFollowerAnalog${ch}()`, cppGenerator.ORDER_ATOMIC];
   };
 
   (cppGenerator as any).forBlock['deneyap_i2c_line_status'] = function (block: any) {
-    const color = block.getFieldValue('COLOR');
-    return [`isDeneyapLineColor("${color}")`, cppGenerator.ORDER_ATOMIC];
+    const black = block.getFieldValue('COLOR') !== 'WHITE';
+    ensureLine();
+    // Dijital çıkış siyah zeminde 1 verir
+    const expr = `(CizgiSensor.ReadLineFollowerDigital1() || CizgiSensor.ReadLineFollowerDigital2())`;
+    return [black ? expr : `(!${expr})`, cppGenerator.ORDER_UNARY_PREFIX];
   };
 
-  // Lazer Mesafe (VL53L0X)
+  // Lazer Mesafe (ToF) ve Ortam Işığı (Mesafe Ölçer Işık Algılayıcı, 0x23)
   (cppGenerator as any).forBlock['deneyap_i2c_vl53l0x_init'] = function () {
-    cppGenerator.addInclude('deneyap_tof_h', '#include <Deneyap_LazerMesafe.h>');
-    cppGenerator.addDeclaration('tof_obj', 'VL53L0X LazerMesafe;');
-    cppGenerator.addSetup('tof_begin', 'LazerMesafe.begin();');
-    return `// Deneyap Lazer Mesafe başlatıldı\n`;
+    ensureTof();
+    return `// Deneyap Lazer Mesafe (ToF) başlatıldı\n`;
   };
 
   (cppGenerator as any).forBlock['deneyap_i2c_vl53l0x_dist'] = function () {
-    return ['LazerMesafe.readRangeSingleMillimeters()', cppGenerator.ORDER_ATOMIC];
+    ensureTof();
+    return ['MesafeOlcer.ReadDistance()', cppGenerator.ORDER_ATOMIC];
   };
 
   (cppGenerator as any).forBlock['deneyap_i2c_vl53l0x_ambient'] = function () {
-    return ['LazerMesafe.readAmbientLight()', cppGenerator.ORDER_ATOMIC];
+    useModule(
+      'deneyap_proxal',
+      'Deneyap_MesafeOlcerIsikAlgilayici.h',
+      'ProximityAL IsikMesafe;',
+      'IsikMesafe.begin(0x23);'
+    );
+    return ['IsikMesafe.getLuxValue()', cppGenerator.ORDER_ATOMIC];
   };
 
-  // Yağmur Sensörü
+  // Yağmur Algılayıcı (0x2E)
+  const ensureRain = () =>
+    useModule('deneyap_rain', 'Deneyap_YagmurAlgilama.h', 'Rain YagmurSensor;', 'YagmurSensor.begin(0x2E);');
+
   (cppGenerator as any).forBlock['deneyap_i2c_rain_init'] = function () {
-    return `// Deneyap Yağmur Sensörü başlatıldı\n`;
+    ensureRain();
+    return `// Deneyap Yağmur Algılayıcı başlatıldı\n`;
   };
 
   (cppGenerator as any).forBlock['deneyap_i2c_rain_val'] = function () {
-    return ['readDeneyapRain()', cppGenerator.ORDER_ATOMIC];
+    ensureRain();
+    return ['YagmurSensor.ReadRainAnalog()', cppGenerator.ORDER_ATOMIC];
   };
 
   (cppGenerator as any).forBlock['deneyap_i2c_rain_is_raining'] = function () {
-    return ['(readDeneyapRain() > 200)', cppGenerator.ORDER_RELATIONAL];
+    ensureRain();
+    return ['YagmurSensor.ReadRainDigital()', cppGenerator.ORDER_ATOMIC];
   };
 
-  // Röle
+  // Röle (0x0C) - modül tek kanallıdır
+  const ensureRelay = () => useModule('deneyap_relay', 'Deneyap_Role.h', 'Relay Role;', 'Role.begin(0x0C);');
+
   (cppGenerator as any).forBlock['deneyap_i2c_relay_init'] = function () {
+    ensureRelay();
     return `// Deneyap Röle başlatıldı\n`;
   };
 
   (cppGenerator as any).forBlock['deneyap_i2c_relay_set'] = function (block: any) {
-    const ch = block.getFieldValue('CH');
-    const state = block.getFieldValue('STATE');
-    return `setDeneyapRelay(${ch}, ${state});\n`;
+    const state = block.getFieldValue('STATE') === 'HIGH' ? 1 : 0;
+    ensureRelay();
+    return `Role.RelayDrive(${state});\n`;
   };
 
-  // Toprak Nemi
+  // Toprak Nemi Ölçer (0x0F)
+  const ensureSoil = () =>
+    useModule('deneyap_soil', 'Deneyap_ToprakNemiOlcer.h', 'SoilMoisture ToprakNemi;', 'ToprakNemi.begin(0x0F);');
+
   (cppGenerator as any).forBlock['deneyap_i2c_soil_init'] = function () {
-    return `// Deneyap Toprak Nemi başlatıldı\n`;
+    ensureSoil();
+    return `// Deneyap Toprak Nemi Ölçer başlatıldı\n`;
   };
 
   (cppGenerator as any).forBlock['deneyap_i2c_soil_read'] = function () {
-    return ['readDeneyapSoilMoisture()', cppGenerator.ORDER_ATOMIC];
+    ensureSoil();
+    return ['ToprakNemi.ReadSoilMoisture()', cppGenerator.ORDER_ATOMIC];
   };
 
-  // Dokunmatik Tuş Takımı
+  // Dokunmatik Tuş Takımı (0x0E)
+  // Not: Kütüphane "Keypad" adında sınıf tanımlar; aynı projede "Tuş Takımı" (Keypad.h)
+  // bloklarıyla birlikte kullanılamaz.
+  const ensureTouch = () =>
+    useModule('deneyap_touch', 'Deneyap_DokunmatikTusTakimi.h', 'Keypad DokunmatikTus;', 'DokunmatikTus.begin(0x0E);');
+
   (cppGenerator as any).forBlock['deneyap_i2c_touch_init'] = function () {
-    return `// Deneyap Dokunmatik başlatıldı\n`;
+    ensureTouch();
+    return `// Deneyap Dokunmatik Tuş Takımı başlatıldı\n`;
   };
 
   (cppGenerator as any).forBlock['deneyap_i2c_touch_read'] = function () {
-    return ['readDeneyapTouchKey()', cppGenerator.ORDER_ATOMIC];
+    ensureTouch();
+    return ['DokunmatikTus.KeypadRead()', cppGenerator.ORDER_ATOMIC];
   };
 
-  // Kızılötesi Alıcı-Verici
+  // Kızılötesi Alıcı Verici (0x22)
+  const ensureIrModule = () =>
+    useModule('deneyap_irx', 'Deneyap_KizilotesiAliciVerici.h', 'Transceiver KizilOtesi;', 'KizilOtesi.begin(0x22);');
+
   (cppGenerator as any).forBlock['deneyap_i2c_ir_init'] = function () {
-    return `// Deneyap I2C Kızılötesi başlatıldı\n`;
+    ensureIrModule();
+    return `// Deneyap Kızılötesi Alıcı Verici başlatıldı\n`;
   };
 
   (cppGenerator as any).forBlock['deneyap_i2c_ir_read'] = function () {
-    return ['readDeneyapI2CIR()', cppGenerator.ORDER_ATOMIC];
+    ensureIrModule();
+    return ['KizilOtesi.transceiverRead()', cppGenerator.ORDER_ATOMIC];
   };
 
   (cppGenerator as any).forBlock['deneyap_i2c_ir_send'] = function (block: any) {
-    const code = block.getFieldValue('CODE');
-    return `sendDeneyapI2CIR(${code});\n`;
+    const raw = String(block.getFieldValue('CODE') || '0');
+    const code = /^(0x[0-9a-f]+|\d+)$/i.test(raw.trim()) ? raw.trim() : '0';
+    ensureIrModule();
+    return `KizilOtesi.transceiverWrite(${code});\n`;
   };
 
-  // PIR Hareket Sensörü
+  // Hareket Algılama (PIR, 0x32)
+  const ensurePir = () =>
+    useModule('deneyap_pir', 'Deneyap_HareketAlgilama.h', 'Gesture HareketSensor;', 'HareketSensor.begin(0x32);');
+
   (cppGenerator as any).forBlock['deneyap_i2c_pir_init'] = function () {
-    return `// Deneyap Hareket (PIR) başlatıldı\n`;
+    ensurePir();
+    return `// Deneyap Hareket Algılama başlatıldı\n`;
   };
 
   (cppGenerator as any).forBlock['deneyap_i2c_pir_motion'] = function () {
-    return ['readDeneyapPIR()', cppGenerator.ORDER_ATOMIC];
+    ensurePir();
+    return ['HareketSensor.readGesture()', cppGenerator.ORDER_ATOMIC];
   };
 
-  // RTC (I2C)
+  // Gerçek Zamanlı Saat modülü (MCP7940)
+  // Not: Kütüphane DateTime sınıfı tanımlar; "Saat (RTC)" (DS3231/RTClib) bloklarıyla
+  // aynı projede kullanılamaz.
+  const ensureDeneyapRtc = () => {
+    useModule(
+      'deneyap_rtc',
+      'Deneyap_GercekZamanliSaat.h',
+      'RTC GercekZamanliSaat;',
+      'GercekZamanliSaat.begin();\n  GercekZamanliSaat.deviceStart();'
+    );
+    cppGenerator.addFunction('getDeneyapRtcStr', `String getDeneyapRtcStr(bool tarih) {
+  DateTime t = GercekZamanliSaat.now();
+  char buf[16];
+  if (tarih) snprintf(buf, sizeof(buf), "%02d/%02d/%04d", t.day(), t.month(), t.year());
+  else snprintf(buf, sizeof(buf), "%02d:%02d:%02d", t.hour(), t.minute(), t.second());
+  return String(buf);
+}`);
+  };
+
   (cppGenerator as any).forBlock['deneyap_i2c_rtc_init'] = function () {
-    return `// Deneyap I2C RTC başlatıldı\n`;
+    ensureDeneyapRtc();
+    return `// Deneyap Gerçek Zamanlı Saat başlatıldı\n`;
   };
 
   (cppGenerator as any).forBlock['deneyap_i2c_rtc_reset'] = function () {
-    return `resetDeneyapI2CRTC();\n`;
+    ensureDeneyapRtc();
+    // adjust() parametresiz: derleme anının tarih/saatini yazar
+    return `GercekZamanliSaat.adjust();\n`;
   };
 
   (cppGenerator as any).forBlock['deneyap_i2c_rtc_read'] = function (block: any) {
-    const type = block.getFieldValue('TYPE');
-    return [type === 'TIME' ? 'getDeneyapRTCTime()' : 'getDeneyapRTCDate()', cppGenerator.ORDER_ATOMIC];
+    const isDate = block.getFieldValue('TYPE') === 'DATE';
+    ensureDeneyapRtc();
+    return [`getDeneyapRtcStr(${isDate ? 'true' : 'false'})`, cppGenerator.ORDER_ATOMIC];
   };
 
-  // DC Motor Sürücü
+  // Çift Kanallı Motor Sürücü (0x16) - hız 0-255 girilir, kütüphane 0-100 doluluk ister
+  const ensureDualMotor = () =>
+    useModule('deneyap_motor', 'Deneyap_CiftKanalliMotorSurucu.h', 'DualMotorDriver MotorSurucu;', 'MotorSurucu.begin(0x16);');
+
   (cppGenerator as any).forBlock['deneyap_i2c_dcmotor_init'] = function () {
-    return `// Deneyap DC Motor Sürücü başlatıldı\n`;
+    ensureDualMotor();
+    return `// Deneyap Çift Kanallı Motor Sürücü başlatıldı\n`;
   };
 
   (cppGenerator as any).forBlock['deneyap_i2c_dcmotor_drive'] = function (block: any) {
     const m = block.getFieldValue('MOTOR');
-    const dir = block.getFieldValue('DIR');
+    const dir = block.getFieldValue('DIR') === 'BACKWARD' ? 0 : 1;
     const speed = cppGenerator.valueToCode(block, 'SPEED', cppGenerator.ORDER_NONE) || '255';
-    return `driveDeneyapDCMotor("${m}", "${dir}", ${speed});\n`;
+    ensureDualMotor();
+    const duty = `constrain(map(${speed}, 0, 255, 0, 100), 0, 100)`;
+    const ids = m === 'BOTH' ? ['MOTOR1', 'MOTOR2'] : [m === '2' ? 'MOTOR2' : 'MOTOR1'];
+    return ids.map((id) => `MotorSurucu.MotorDrive(${id}, ${duty}, ${dir});\n`).join('');
   };
 
   (cppGenerator as any).forBlock['deneyap_i2c_dcmotor_stop'] = function (block: any) {
     const m = block.getFieldValue('MOTOR');
-    return `stopDeneyapDCMotor("${m}");\n`;
+    ensureDualMotor();
+    const ids = m === 'BOTH' ? ['MOTOR1', 'MOTOR2'] : [m === '2' ? 'MOTOR2' : 'MOTOR1'];
+    return ids.map((id) => `MotorSurucu.MotorDrive(${id}, 0, 1);\n`).join('');
   };
 
-  // Step Motor Sürücü
+  // Çift Kanallı Motor Sürücü ile step motor (28BYJ-48: 4076 adım/tur)
+  // Not: Kütüphanenin "Stepper" sınıfı, "Step Motor" kategorisindeki Stepper.h ile aynı
+  // projede kullanılamaz.
+  const ensureDeneyapStepper = () =>
+    useModule(
+      'deneyap_stepper',
+      'Deneyap_CiftKanalliMotorSurucu.h',
+      'Stepper DeneyapStep(4076);',
+      'DeneyapStep.begin(0x16);'
+    );
+
   (cppGenerator as any).forBlock['deneyap_i2c_stepper_init'] = function () {
-    return `// Deneyap Step Motor Sürücü başlatıldı\n`;
+    ensureDeneyapStepper();
+    return `// Deneyap Motor Sürücü step modu başlatıldı\n`;
   };
 
   (cppGenerator as any).forBlock['deneyap_i2c_stepper_step'] = function (block: any) {
     const steps = cppGenerator.valueToCode(block, 'STEPS', cppGenerator.ORDER_NONE) || '100';
-    const speed = cppGenerator.valueToCode(block, 'SPEED', cppGenerator.ORDER_NONE) || '60';
-    return `stepDeneyapStepper(${steps}, ${speed});\n`;
+    const speed = cppGenerator.valueToCode(block, 'SPEED', cppGenerator.ORDER_NONE) || '10';
+    ensureDeneyapStepper();
+    return `DeneyapStep.setSpeed(${speed});\nDeneyapStep.step(${steps});\n`;
   };
 
-  // UV Sensörü
+  // Ultraviyole Işık Algılayıcı (LTR390, 0x53)
+  const ensureUv = () =>
+    useModule(
+      'deneyap_uv',
+      'Deneyap_UltraviyoleIsikAlgilici.h',
+      'UVlight UVSensor;',
+      'UVSensor.begin(0x53);\n  UVSensor.setMode(LTR390_MODE_UVS);'
+    );
+
   (cppGenerator as any).forBlock['deneyap_i2c_uv_init'] = function () {
-    return `// Deneyap UV Sensörü başlatıldı\n`;
+    ensureUv();
+    return `// Deneyap UV Işık Algılayıcı başlatıldı\n`;
   };
 
   (cppGenerator as any).forBlock['deneyap_i2c_uv_read'] = function () {
-    return ['readDeneyapUV()', cppGenerator.ORDER_ATOMIC];
+    ensureUv();
+    return ['UVSensor.getUVI()', cppGenerator.ORDER_ATOMIC];
   };
 
-  // Mikrofon
+  // Dahili PDM mikrofon (Deneyap Kart MP34DT05: MICC/MICD pinleri, ESP_I2S)
+  const ensureMic = () => {
+    cppGenerator.addInclude('esp_i2s_h', '#include <ESP_I2S.h>');
+    cppGenerator.addDeclaration(
+      'deneyap_mic',
+      '#if !defined(ARDUINO_DYDK)\n#error "Dahili mikrofon yalnizca Deneyap Kart (ilk surum) uzerinde var. Bu kartta harici analog ses sensoru (KY-038) ve Algilayicilar > Mikrofon (analog) blogunu kullanin."\n#endif\nI2SClass DahiliMikrofon;'
+    );
+    cppGenerator.addSetup(
+      'deneyap_mic_begin',
+      'DahiliMikrofon.setPinsPdmRx(MICC, MICD);\n  DahiliMikrofon.begin(I2S_MODE_PDM_RX, 16000, I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_MONO);'
+    );
+    cppGenerator.addFunction('readMicLevel', `int readMicLevel() {
+  int enKucuk = 32767, enBuyuk = -32768;
+  for (int i = 0; i < 256; i++) {
+    int ornek = (int16_t)DahiliMikrofon.read();
+    if (ornek < enKucuk) enKucuk = ornek;
+    if (ornek > enBuyuk) enBuyuk = ornek;
+  }
+  return enBuyuk - enKucuk;
+}`);
+  };
+
   (cppGenerator as any).forBlock['deneyap_i2c_mic_init'] = function () {
-    return `// Deneyap I2C Mikrofon başlatıldı\n`;
+    ensureMic();
+    return `// Deneyap Kart dahili mikrofonu başlatıldı\n`;
   };
 
   (cppGenerator as any).forBlock['deneyap_i2c_mic_read'] = function () {
-    return ['readDeneyapI2CMic()', cppGenerator.ORDER_ATOMIC];
+    ensureMic();
+    return ['readMicLevel()', cppGenerator.ORDER_ATOMIC];
   };
 
-  // GPS
+  // GPS ve GLONASS Konum Belirleyici (0x2F)
+  const ensureGps = () => {
+    useModule('deneyap_gps', 'Deneyap_GPSveGLONASSkonumBelirleyici.h', 'GPS KonumGPS;', 'KonumGPS.begin(0x2F);');
+    cppGenerator.addFunction('readGpsValue', `double readGpsValue(int tur) {
+  KonumGPS.readGPS(RMC);
+  if (tur == 0) return KonumGPS.readLocationLat();
+  return KonumGPS.readLocationLng();
+}`);
+  };
+
   (cppGenerator as any).forBlock['deneyap_i2c_gps_init'] = function () {
+    ensureGps();
     return `// Deneyap GPS başlatıldı\n`;
   };
 
   (cppGenerator as any).forBlock['deneyap_i2c_gps_lat'] = function () {
-    return ['getDeneyapGPS_Lat()', cppGenerator.ORDER_ATOMIC];
+    ensureGps();
+    return ['readGpsValue(0)', cppGenerator.ORDER_ATOMIC];
   };
 
   (cppGenerator as any).forBlock['deneyap_i2c_gps_lng'] = function () {
-    return ['getDeneyapGPS_Lng()', cppGenerator.ORDER_ATOMIC];
+    ensureGps();
+    return ['readGpsValue(1)', cppGenerator.ORDER_ATOMIC];
   };
 
   (cppGenerator as any).forBlock['deneyap_i2c_gps_speed'] = function () {
-    return ['getDeneyapGPS_Speed()', cppGenerator.ORDER_ATOMIC];
+    ensureGps();
+    // Deneyap GPS kütüphanesi hız bilgisi sunmaz
+    return ['0 /* hız bu modülde desteklenmiyor */', cppGenerator.ORDER_ATOMIC];
   };
 
   (cppGenerator as any).forBlock['deneyap_i2c_gps_sats'] = function () {
-    return ['getDeneyapGPS_Satellites()', cppGenerator.ORDER_ATOMIC];
+    ensureGps();
+    // Deneyap GPS kütüphanesi uydu sayısı sunmaz
+    return ['0 /* uydu sayısı bu modülde desteklenmiyor */', cppGenerator.ORDER_ATOMIC];
   };
+
+  // ==========================================
+  // Resmi Deneyap Blok görünümündeki yeni bloklar (blocks/referenceBlocks.ts)
+  // ==========================================
+  const gen = cppGenerator as any;
+  const val = (block: any, name: string, def: string) => cppGenerator.valueToCode(block, name, cppGenerator.ORDER_NONE) || def;
+
+  gen.forBlock['deneyap_pwm_pin_write'] = function (block: any) {
+    const pin = block.getFieldValue('PIN');
+    cppGenerator.addSetup(`pinMode_${pin}`, `pinMode(${pin}, OUTPUT);`);
+    return `analogWrite(${pin}, ${val(block, 'VAL', '0')});\n`;
+  };
+  gen.forBlock['deneyap_pwm_pin_write_value'] = function (block: any) {
+    let pin = val(block, 'PIN', 'D0');
+    const m = pin.match(/^"\s*([DA](?:\d{1,2}))\s*"$/);
+    if (m) pin = m[1];
+    return `pinMode(${pin}, OUTPUT);\nanalogWrite(${pin}, ${val(block, 'VAL', '0')});\n`;
+  };
+  gen.forBlock['deneyap_i2c_stop'] = function () {
+    cppGenerator.addInclude('wire_h', '#include <Wire.h>');
+    cppGenerator.addSetup('wire_begin', 'Wire.begin();');
+    return ['Wire.endTransmission()', cppGenerator.ORDER_ATOMIC];
+  };
+  gen.forBlock['deneyap_tcs34725_channel'] = function (block: any) {
+    const ch = block.getFieldValue('CHANNEL') || 'R';
+    ensureTcs();
+    return [`readTcsChannel('${ch}')`, cppGenerator.ORDER_ATOMIC];
+  };
+
+  // ---- RGB LED (numaralı) ----
+  const rgbNumbered = (block: any) => {
+    const id = String(block.getFieldValue('ID') || '1').replace(/\D/g, '') || '1';
+    const def = block.workspace
+      ?.getAllBlocks(false)
+      .find((b: any) => (b.type === 'deneyap_rgb_tanimla' || b.type === 'deneyap_rgb_tanimla2') && b.isEnabled() && b.getFieldValue('ID') === id);
+    const pins = def ? [def.getFieldValue('R'), def.getFieldValue('G'), def.getFieldValue('B')] : ['D0', 'D1', 'D4'];
+    cppGenerator.addDeclaration(`rgb_led_${id}`, `const int rgbLed${id}[3] = {${pins.join(', ')}};`);
+    cppGenerator.addSetup(`rgb_led_${id}`, `for (int i = 0; i < 3; i++) pinMode(rgbLed${id}[i], OUTPUT);`);
+    ensureRgbPinWriter();
+    return `rgbLed${id}`;
+  };
+  gen.forBlock['deneyap_rgb_tanimla'] = function (block: any) {
+    rgbNumbered(block);
+    return '';
+  };
+  gen.forBlock['deneyap_rgb_tanimla2'] = gen.forBlock['deneyap_rgb_tanimla'];
+  gen.forBlock['deneyap_rgb_yak'] = function (block: any) {
+    const name = rgbNumbered(block);
+    return `rgbPinYaz(${name}, false, ${val(block, 'R', '0')}, ${val(block, 'G', '0')}, ${val(block, 'B', '0')});\n`;
+  };
+  gen.forBlock['deneyap_rgb_renk_sec'] = function (block: any) {
+    const name = rgbNumbered(block);
+    const [r, g, b] = parseColorText(block.getFieldValue('COLOR'));
+    return `rgbPinYaz(${name}, false, ${r}, ${g}, ${b});\n`;
+  };
+  gen.forBlock['deneyap_rgb_goster_values'] = function (block: any) {
+    const name = rgbNumbered(block);
+    const anot = block.getFieldValue('TYPE') === 'ANODE';
+    return `rgbPinYaz(${name}, ${anot}, ${val(block, 'R', '0')}, ${val(block, 'G', '0')}, ${val(block, 'B', '0')});\n`;
+  };
+  gen.forBlock['deneyap_rgb_goster_colour'] = function (block: any) {
+    const name = rgbNumbered(block);
+    const anot = block.getFieldValue('TYPE') === 'ANODE';
+    const [r, g, b] = parseColorText(block.getFieldValue('COLOR'));
+    return `rgbPinYaz(${name}, ${anot}, ${r}, ${g}, ${b});\n`;
+  };
+  gen.forBlock['deneyap_rgb_addressable_values'] = function (block: any) {
+    ensureBuiltinRgb();
+    return `dahiliRgbYaz(${val(block, 'R', '0')}, ${val(block, 'G', '0')}, ${val(block, 'B', '0')});\n`;
+  };
+
+  // ---- LED Matris (desen kutuları) ----
+  const matrixAddr = (block: any) => {
+    const init = block.workspace?.getAllBlocks(false).find((b: any) => b.type === 'deneyap_matrix_init' && b.isEnabled());
+    const a = String(init?.getFieldValue('ADDR') || '0x0A').trim();
+    return /^(0x[0-9a-fA-F]{1,2}|\d{1,3})$/.test(a) ? a : '0x0A';
+  };
+  gen.forBlock['deneyap_matrix_init'] = function (block: any) {
+    ensureMatrix(matrixAddr(block));
+    return '';
+  };
+  const ensureMatrixPattern = (block: any) => {
+    ensureMatrix(matrixAddr(block));
+    cppGenerator.addFunction('ledMatrisDesenCiz', `void ledMatrisDesenCiz(String desen) {
+  for (int i = 0; i < 35; i++) ledMatrisBuf[i] = (i < (int)desen.length() && desen[i] == '1') ? 1 : 0;
+  ledMatrisCiz();
+}`);
+  };
+  gen.forBlock['deneyap_matrix_grid'] = function (block: any) {
+    let bits = '';
+    for (let r = 0; r < 7; r++) for (let c = 0; c < 5; c++) bits += block.getFieldValue(`P${r}_${c}`) === 'TRUE' ? '1' : '0';
+    return [`String("${bits}")`, cppGenerator.ORDER_ATOMIC];
+  };
+  gen.forBlock['deneyap_matrix_draw_var'] = function (block: any) {
+    const name = toCppIdentifier(block.getField('VAR')?.getText() || 'i', 'i');
+    cppGenerator.declareVariable(name, 'String');
+    ensureMatrixPattern(block);
+    return `ledMatrisDesenCiz(String(${name}));\n`;
+  };
+  gen.forBlock['deneyap_matrix_pixel_on'] = function (block: any) {
+    ensureMatrix(matrixAddr(block));
+    const r = val(block, 'ROW', '0');
+    const c = val(block, 'COL', '0');
+    return `ledMatrisBuf[constrain(${r}, 0, 6) * 5 + constrain(${c}, 0, 4)] = 1;\nledMatrisCiz();\n`;
+  };
+  gen.forBlock['deneyap_matrix_row_select'] = function (block: any) {
+    ensureMatrix(matrixAddr(block));
+    const r = val(block, 'ROW', '0');
+    const bits = [0, 1, 2, 3, 4].map((c) => (block.getFieldValue(`L${c}`) === 'TRUE' ? 1 : 0));
+    return `{\n  const byte satir[5] = {${bits.join(', ')}};\n  int s = constrain(${r}, 0, 6);\n  for (int c = 0; c < 5; c++) ledMatrisBuf[s * 5 + c] = satir[c];\n}\nledMatrisCiz();\n`;
+  };
+  gen.forBlock['deneyap_matrix_col_select'] = function (block: any) {
+    ensureMatrix(matrixAddr(block));
+    const c = val(block, 'COL', '0');
+    const bits = [0, 1, 2, 3, 4, 5, 6].map((r) => (block.getFieldValue(`L${r}`) === 'TRUE' ? 1 : 0));
+    return `{\n  const byte sutun[7] = {${bits.join(', ')}};\n  int s = constrain(${c}, 0, 4);\n  for (int r = 0; r < 7; r++) ledMatrisBuf[r * 5 + s] = sutun[r];\n}\nledMatrisCiz();\n`;
+  };
+
+  // ---- Deneyap OLED Ekran (Deneyap_OLED kütüphanesi) ----
+  const oledName = (block: any) => `oled${String(block.getFieldValue('ID') || '1').replace(/\D/g, '') || '1'}`;
+  const ensureDeneyapOled = (block: any) => {
+    const name = oledName(block);
+    const id = name.slice(4);
+    const init = block.workspace
+      ?.getAllBlocks(false)
+      .find((b: any) => b.type === 'deneyap_oled_ayarla' && b.isEnabled() && b.getFieldValue('ID') === id);
+    const raw = String(init?.getFieldValue('ADDR') || '0x7A').trim();
+    const addr = /^(0x[0-9a-fA-F]{1,2}|\d{1,3})$/.test(raw) ? raw : '0x7A';
+    cppGenerator.addInclude('deneyap_oled_h', '#include <Deneyap_OLED.h>');
+    cppGenerator.addDeclaration(`deneyap_oled_${id}`, `OLED ${name};`);
+    cppGenerator.addSetup(`deneyap_oled_${id}`, `${name}.begin(${addr});\n  ${name}.clearDisplay();`);
+    return name;
+  };
+  gen.forBlock['deneyap_oled_ayarla'] = function (block: any) {
+    ensureDeneyapOled(block);
+    return '';
+  };
+  gen.forBlock['deneyap_oled_goster_metin'] = function (block: any) {
+    const o = ensureDeneyapOled(block);
+    return `${o}.setTextXY(${val(block, 'ROW', '0')}, ${val(block, 'COL', '0')});\n${o}.putString(String(${val(block, 'TEXT', '""')}));\n`;
+  };
+  gen.forBlock['deneyap_oled_goster_veri'] = function (block: any) {
+    const o = ensureDeneyapOled(block);
+    const type = block.getFieldValue('TYPE');
+    const v = val(block, 'VAL', '0');
+    const put = type === 'FLOAT' ? `${o}.putFloat(${v});` : type === 'STRING' ? `${o}.putString(String(${v}));` : `${o}.putNumber((long)(${v}));`;
+    return `${o}.setTextXY(${val(block, 'ROW', '0')}, ${val(block, 'COL', '0')});\n${put}\n`;
+  };
+  gen.forBlock['deneyap_oled_kayan'] = function (block: any) {
+    const o = ensureDeneyapOled(block);
+    const dir = block.getFieldValue('DIR');
+    if (dir === 'STOP') return `${o}.deactivateScroll();\n`;
+    const speed = block.getFieldValue('SPEED') || 'Scroll_2Frames';
+    return `${o}.setHorizontalScrollProperties(${dir === 'LEFT' ? 'Scroll_Left' : 'Scroll_Right'}, 0, 7, ${speed});\n${o}.activateScroll();\n`;
+  };
+  gen.forBlock['deneyap_oled_temizle'] = function (block: any) {
+    const o = ensureDeneyapOled(block);
+    return `${o}.clearDisplay();\n`;
+  };
+
+
+  // ==========================================
+  // Başlatma bloğu olmadan kullanılan bloklar
+  // ==========================================
+  // Öğrenci örn. "LCD'ye yaz" bloğunu "LCD başlat" bloğu olmadan kullanırsa derleme
+  // "'lcd' was not declared" gibi anlaşılmaz bir hatayla düşüyordu. Bu durumda başlatma
+  // bloğu varsayılan ayarlarıyla (ve kullanım bloğundaki ID/NAME ile) otomatik eklenir.
+  const AUTO_INIT: Array<[RegExp, string[]]> = [
+    [/^deneyap_lcd_(?!init$)/, ['deneyap_lcd_init']],
+    [/^deneyap_rfid_(?!init$)/, ['deneyap_rfid_init']],
+    [/^deneyap_sd_(?!init$)/, ['deneyap_sd_init']],
+    [/^deneyap_i2c_(begin_transmission|end_transmission|read)$/, ['deneyap_i2c_init']],
+    [/^deneyap_stepper_(set_speed|speed|step|step_custom)$/, ['deneyap_stepper_def', 'deneyap_stepper_init']],
+    [/^deneyap_keypad_(get_key|is_pressed)$/, ['deneyap_keypad_4x4_init', 'deneyap_keypad_3x4_init']],
+    [/^deneyap_bluetooth_(?!begin$)/, ['deneyap_bluetooth_begin']]
+  ];
+
+  const ensureInitBlock = (useBlock: any, initTypes: string[]) => {
+    const ws = useBlock.workspace;
+    if (!ws) return;
+    const all = ws.getAllBlocks(false);
+    const linkField = ['ID', 'NAME'].find((f) => useBlock.getField?.(f));
+    const linkValue = linkField ? useBlock.getFieldValue(linkField) : null;
+    const hasInit = all.some(
+      (b: any) =>
+        initTypes.includes(b.type) &&
+        b.isEnabled() &&
+        (!linkField || !b.getField(linkField) || b.getFieldValue(linkField) === linkValue)
+    );
+    if (hasInit) return;
+    const initType = initTypes[0];
+    const gen = (cppGenerator as any).forBlock[initType];
+    if (!Blockly.Blocks[initType] || !gen) return;
+    const temp = new Blockly.Workspace();
+    try {
+      const initBlock = temp.newBlock(initType);
+      if (linkField && initBlock.getField(linkField) && linkValue) initBlock.setFieldValue(linkValue, linkField);
+      const code = gen.call(initBlock, initBlock, cppGenerator);
+      const text = typeof code === 'string' ? code : '';
+      const statements = text
+        .split('\n')
+        .filter((l: string) => l.trim() && !l.trim().startsWith('//'))
+        .join('\n  ');
+      if (statements) cppGenerator.addSetup(`auto_init_${initType}_${linkValue || ''}`, statements);
+    } finally {
+      temp.dispose();
+    }
+  };
+
+  for (const type of Object.keys((cppGenerator as any).forBlock)) {
+    const rule = AUTO_INIT.find(([re]) => re.test(type));
+    if (!rule) continue;
+    const original = (cppGenerator as any).forBlock[type];
+    (cppGenerator as any).forBlock[type] = function (this: any, block: any, generator: any) {
+      ensureInitBlock(block, rule[1]);
+      return original.call(this, block, generator);
+    };
+  }
 }

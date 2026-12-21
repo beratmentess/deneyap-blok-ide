@@ -30,53 +30,60 @@
   background: #474766;
 }
 
-/* Deneyap Blok custom theme styles */
-.blocklyToolboxDiv {
-  background-color: #f8fafc !important;
-  border-right: 1px solid #e2e8f0 !important;
-  color: #334155 !important;
-  box-shadow: 2px 0 6px rgba(0, 0, 0, 0.04);
-}
+/* ===== Üst bar: yazılar kırpılmasın / alt satıra kaymasın ===== */
+.app-header, .app-header * { white-space: nowrap; }
+.app-header select, .app-header input { font-size: 13px !important; }
+.hdr-status { max-width: 260px; overflow: hidden; text-overflow: ellipsis; display: inline-block; vertical-align: middle; }
+.app-header[data-compact="1"] .hdr-label,
+.app-header[data-compact="2"] .hdr-label,
+.app-header[data-compact="3"] .hdr-label,
+.app-header[data-compact="4"] .hdr-label,
+.app-header[data-compact="5"] .hdr-label { display: none; }
+.app-header[data-compact="2"] .hdr-label-sm,
+.app-header[data-compact="3"] .hdr-label-sm,
+.app-header[data-compact="4"] .hdr-label-sm,
+.app-header[data-compact="5"] .hdr-label-sm { display: none; }
+.app-header[data-compact="2"] .hdr-status { max-width: 140px; }
+.app-header[data-compact="3"] .hdr-status,
+.app-header[data-compact="4"] .hdr-status,
+.app-header[data-compact="5"] .hdr-status { display: none; }
+.app-header[data-compact="4"] .hdr-title,
+.app-header[data-compact="5"] .hdr-title { display: none; }
+.app-header[data-compact="5"] .hdr-label-xs { display: none; }
+.app-header[data-compact="5"] select { max-width: 150px; }
+.app-header[data-compact="5"] input { width: 80px !important; }
 
-.blocklyTreeLabel {
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif !important;
-  font-size: 13px !important;
-  font-weight: 600 !important;
-  color: #334155 !important;
+/* ===== Blok kategori menüsü (resmi Deneyap Blok görünümü, okunur koyu yazı) ===== */
+.blocklyToolbox, .blocklyToolboxDiv {
+  background-color: #dde1e6 !important;
+  border-right: 1px solid #c4cad2 !important;
+  padding: 4px 0 !important;
 }
-
-.blocklyTreeRow {
-  height: 34px !important;
-  line-height: 34px !important;
-  padding-left: 12px !important;
+.blocklyToolboxCategory {
+  height: 31px !important;
+  display: flex !important;
+  align-items: center !important;
+  margin: 0 0 1px 0 !important;
   padding-right: 10px !important;
-  border-radius: 6px !important;
-  margin: 3px 6px !important;
   cursor: pointer !important;
-  transition: all 0.15s ease-in-out !important;
-  border: 1px solid transparent !important;
 }
-
-.blocklyTreeRow:hover {
-  background-color: #e2e8f0 !important;
-  color: #0f172a !important;
-}
-
-.blocklyTreeSelected {
-  background-color: #e2e8f0 !important;
-  border-color: #cbd5e1 !important;
-  color: #0f172a !important;
-  font-weight: bold !important;
-  box-shadow: inset 3px 0 0 #0088cc !important;
-}
-
-.blocklyTreeSelected .blocklyTreeLabel {
-  color: #0f172a !important;
+.blocklyToolboxCategory:not(.blocklyToolboxSelected):hover { background-color: #c9ced6 !important; }
+.blocklyToolboxCategoryLabel, .blocklyTreeLabel {
+  font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, Arial, sans-serif !important;
+  font-size: 14px !important;
   font-weight: 700 !important;
+  color: #2b2f36 !important;
+  padding-left: 10px !important;
 }
+.blocklyToolboxSelected .blocklyToolboxCategoryLabel,
+.blocklyTreeSelected .blocklyTreeLabel { color: #ffffff !important; }
+
+/* Bloklar üzerindeki yazılar */
+.blocklyText, .blocklyFlyoutLabelText { font-family: "Segoe UI", Arial, sans-serif !important; font-weight: 600 !important; }
+.blocklyDropdownText { font-weight: 600 !important; }
 
 .blocklyFlyoutBackground {
-  fill: #f1f5f9 !important;
+  fill: #dde1e6 !important;
   fill-opacity: 0.98 !important;
   stroke: #cbd5e1 !important;
   stroke-width: 1px !important;
@@ -115,3 +122,12 @@
 ::selection {
   background: rgba(0, 136, 204, 0.25);
 }
+
+/* Kategori menüsünün kaydırma çubuğu açık renk olsun */
+.blocklyToolbox::-webkit-scrollbar-track { background: #dde1e6; }
+.blocklyToolbox::-webkit-scrollbar-thumb { background: #b4bbc4; }
+
+/* Üst bar en dar halde: boşlukları ve düğme iç boşluklarını küçült */
+.app-header[data-compact="5"] { gap: 4px !important; padding: 0 6px !important; }
+.app-header[data-compact="5"] > div { gap: 6px !important; }
+.app-header[data-compact="5"] button { padding-left: 8px !important; padding-right: 8px !important; }

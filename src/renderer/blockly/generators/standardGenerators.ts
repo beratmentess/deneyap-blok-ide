@@ -1,4 +1,18 @@
-import { cppGenerator } from './cppGenerator';
+import { cppGenerator, toCppIdentifier, toCppStringLiteral } from './cppGenerator';
+
+/** Atanan değere bakarak değişkenin C++ türünü tahmin eder (int / float / String). */
+function inferCppType(valueBlock: any, code: string): string {
+  if (!valueBlock) return 'int';
+  const type: string = valueBlock.type || '';
+  if (type === 'text' || type.startsWith('text_') || /String\(|readString|"/.test(code)) {
+    if (type !== 'text_length' && type !== 'text_isEmpty') return 'String';
+  }
+  if (type === 'math_number' && /[.eE]/.test(String(valueBlock.getFieldValue('NUM')))) return 'float';
+  if (/\d\.\d|sqrt\(|sin\(|cos\(|tan\(|log|exp\(|pow\(|\bPI\b|\bfloat\b|Temp|Humidity|Pressure|Sicaklik|Nem\b/.test(code)) {
+    return 'float';
+  }
+  return 'int';
+}
 
 export function registerStandardGenerators() {
   // Logic
@@ -87,7 +101,7 @@ export function registerStandardGenerators() {
   (cppGenerator as any).forBlock['controls_for'] = function (block: any) {
     const varField = block.getField('VAR');
     const variable = varField ? (varField.getText ? varField.getText() : varField.getValue()) : 'i';
-    const safeName = String(variable).replace(/[^a-zA-Z0-9_]/g, '_') || 'i';
+    const safeName = toCppIdentifier(variable, 'i');
     const from = cppGenerator.valueToCode(block, 'FROM', cppGenerator.ORDER_ASSIGNMENT) || '0';
     const to = cppGenerator.valueToCode(block, 'TO', cppGenerator.ORDER_ASSIGNMENT) || '10';
     const by = cppGenerator.valueToCode(block, 'BY', cppGenerator.ORDER_ASSIGNMENT) || '1';
@@ -219,7 +233,7 @@ export function registerStandardGenerators() {
   // Text
   (cppGenerator as any).forBlock['text'] = function (block: any) {
     const text = block.getFieldValue('TEXT') || '';
-    return [`"${text}"`, cppGenerator.ORDER_ATOMIC];
+    return [toCppStringLiteral(text), cppGenerator.ORDER_ATOMIC];
   };
 
   (cppGenerator as any).forBlock['text_join'] = function (block: any) {
@@ -247,46 +261,67 @@ export function registerStandardGenerators() {
   // Variables
   (cppGenerator as any).forBlock['variables_get'] = function (block: any) {
     const variable = block.getField('VAR')?.getText() || 'x';
-    // Sanitize: replace spaces / Turkish chars for C++ identifier
-    const safeName = variable.replace(/[^a-zA-Z0-9_]/g, '_');
+    // Türkçe karakter / boşlukları geçerli C++ tanımlayıcısına çevir
+    const safeName = toCppIdentifier(variable, 'x');
     return [safeName, cppGenerator.ORDER_ATOMIC];
   };
 
   (cppGenerator as any).forBlock['variables_set'] = function (block: any) {
     const variable = block.getField('VAR')?.getText() || 'x';
-    const safeName = variable.replace(/[^a-zA-Z0-9_]/g, '_');
+    const safeName = toCppIdentifier(variable, 'x');
     const val = cppGenerator.valueToCode(block, 'VALUE', cppGenerator.ORDER_ASSIGNMENT) || '0';
-    // Use int for global declaration (Arduino compatible)
-    cppGenerator.addDeclaration(`var_${safeName}`, `int ${safeName};`);
+    // Global bildirim workspaceToCode içinde tüm çalışma alanı değişkenleri için yapılır
+    cppGenerator.declareVariable(safeName, inferCppType(block.getInputTargetBlock('VALUE'), val));
     return `${safeName} = ${val};\n`;
   };
 
+  // Değişken kategorisinin "değiştir" bloğu (Blockly flyout'u otomatik ekler)
+  (cppGenerator as any).forBlock['math_change'] = function (block: any) {
+    const variable = block.getField('VAR')?.getText() || 'x';
+    const safeName = toCppIdentifier(variable, 'x');
+    const delta = cppGenerator.valueToCode(block, 'DELTA', cppGenerator.ORDER_ADDITIVE) || '1';
+    cppGenerator.declareVariable(safeName);
+    return `${safeName} += ${delta};\n`;
+  };
+
   // Functions (Procedures)
+  const procParams = (block: any): string => {
+    const vars: any[] = typeof block.getVars === 'function' ? block.getVars() : [];
+    return vars.map((v) => `int ${toCppIdentifier(v, 'param')}`).join(', ');
+  };
+
+  const procArgs = (block: any): string => {
+    const vars: any[] = typeof block.getVars === 'function' ? block.getVars() : [];
+    return vars
+      .map((_v, i) => cppGenerator.valueToCode(block, 'ARG' + i, cppGenerator.ORDER_COMMA) || '0')
+      .join(', ');
+  };
+
   (cppGenerator as any).forBlock['procedures_defnoreturn'] = function (block: any) {
-    const funcName = block.getFieldValue('NAME');
+    const funcName = toCppIdentifier(block.getFieldValue('NAME'), 'fonksiyon');
     const branch = cppGenerator.statementToCode(block, 'STACK');
-    const code = `void ${funcName}() {\n${branch}}\n`;
+    const code = `void ${funcName}(${procParams(block)}) {\n${branch}}\n`;
     cppGenerator.addFunction(funcName, code);
     return '';
   };
 
   (cppGenerator as any).forBlock['procedures_defreturn'] = function (block: any) {
-    const funcName = block.getFieldValue('NAME');
+    const funcName = toCppIdentifier(block.getFieldValue('NAME'), 'fonksiyon');
     const branch = cppGenerator.statementToCode(block, 'STACK');
     const retVal = cppGenerator.valueToCode(block, 'RETURN', cppGenerator.ORDER_NONE) || '0';
-    const code = `int ${funcName}() {\n${branch}  return ${retVal};\n}\n`;
+    const code = `int ${funcName}(${procParams(block)}) {\n${branch}  return ${retVal};\n}\n`;
     cppGenerator.addFunction(funcName, code);
     return '';
   };
 
   (cppGenerator as any).forBlock['procedures_callnoreturn'] = function (block: any) {
-    const funcName = block.getFieldValue('NAME');
-    return `${funcName}();\n`;
+    const funcName = toCppIdentifier(block.getFieldValue('NAME'), 'fonksiyon');
+    return `${funcName}(${procArgs(block)});\n`;
   };
 
   (cppGenerator as any).forBlock['procedures_callreturn'] = function (block: any) {
-    const funcName = block.getFieldValue('NAME');
-    return [`${funcName}()`, cppGenerator.ORDER_ATOMIC];
+    const funcName = toCppIdentifier(block.getFieldValue('NAME'), 'fonksiyon');
+    return [`${funcName}(${procArgs(block)})`, cppGenerator.ORDER_ATOMIC];
   };
 
   (cppGenerator as any).forBlock['procedures_ifreturn'] = function (block: any) {

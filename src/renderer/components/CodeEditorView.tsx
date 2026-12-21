@@ -1,5 +1,5 @@
-import React, { useRef, useEffect, useState } from 'react';
-import { Copy, Check, RotateCcw, Sparkles, Download, FileCode, CheckCircle2 } from 'lucide-react';
+import React, { useRef, useState } from 'react';
+import { Copy, Check, RotateCcw, Sparkles, FileCode } from 'lucide-react';
 
 interface CodeEditorViewProps {
   code: string;
