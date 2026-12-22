@@ -49,6 +49,11 @@
       "!node_modules/@serialport/bindings-cpp/build/**",
       "!node_modules/@serialport/bindings-cpp/prebuilds/{android-*,darwin-*,linux-*,win32-arm64,win32-ia32}/**"
     ],
+    "extraFiles": [
+      { "from": "LICENSE", "to": "LICENSE.txt" },
+      "UCUNCU_TARAF_LISANSLARI.md",
+      "lisanslar"
+    ],
     "extraResources": [
       {
         "from": "toolchain",

@@ -148,4 +148,4 @@ Derlemeden önce terminalde uyarı çıkar (ör. Deneyap Mini'de Bluetooth yoktu
 
 ## 📄 Lisans
 
-Bu proje **MIT Lisansı** ile lisanslanmıştır. Deneyap adı T3 Vakfı'na aittir; bu proje resmi Deneyap Blok uygulaması değildir.
+Bu projenin kendi kodu **MIT Lisansı** ile lisanslanmıştır. Kurulum paketindeki diğer yazılımların lisansları ve kaynak kod adresleri: [Üçüncü taraf lisansları](UCUNCU_TARAF_LISANSLARI.md). Deneyap adı T3 Vakfı'na aittir; bu proje resmi Deneyap Blok uygulaması değildir.
